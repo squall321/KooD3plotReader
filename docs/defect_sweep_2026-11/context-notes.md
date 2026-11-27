@@ -1137,3 +1137,23 @@ b1476e9(contact_map — 파트 · 세그먼트 세트만 읽는다)는 이 덱 �
   모두 LS-DYNA 규칙 쪽이다. 실덱 88곳(대표 8 + 서로 다른 덱 표본 80)에서 파트 · 재료 · 초기 속도가 종전과 같다(`.work/defect_sweep/setcard/cmp_kw.py`).
 - 시험 — `tests/test_keyword_fields.py`(붙은 칸 · 빈 칸 자리 · 짧은 고정폭 · 쉼표 · 공백 · 탭 · 80칸 뒤 글 · 감싸개 꼴). deep 280 · impact 150 · sphere 192 통과.
 - sphere `_deck_density`(a9 3d2a903)는 같은 규칙을 따로 갖고 있다 — 갈아탈지는 a9 가 정한다(의존 범위 때문에). 함수 이름을 알렸다.
+
+## 17. 원시 내보내기 적분점 선택지 — 설계 메모 (11-27, 사용자 결정 「적분점 최대 · 평균 선택지를 더한다」)
+
+- **어디가 첫 자리만 읽나** — `D3plotQuery`(`src/query/D3plotQuery.cpp:470` 부근) · `StreamingQuery`(`StreamingQuery.cpp:381`), `D3plotToVtkConverter`(`:245`), C API, 그리고 **GUI SIF 의 `koo_viewer`**
+  (`viewer/src/data/SimData.cpp:148` `getVonMisesFringe` — 첫 자리, 지운 요소 섞음, 사면체 겹친 절점 여러 번, 셸 빠짐). 배포 SIF 에는 쿼리 CLI · 변환기 · C API 가 없고(분석기 · S1 · 파이썬 도구),
+  GUI SIF 에 뷰어가 있다 — 사용자가 화면으로 보는 것은 뷰어뿐이다.
+- **선택지** — `first`(종전 — 날것, 기본값 유지), `max`(LS-PrePost 기본 「max IP. value」 — 물리량을 쓰인 적분점마다 내 최대, 성분도 같은 규칙),
+  `mean`(쓰인 적분점의 평균 텐서 — 요소 중심값, 겉면 분석이 쓰는 값). 「쓰인 자리」 판별은 `data::solidIps`(값이 실린 자리) 그대로.
+- **뷰어 기본값** — 화면은 LS-PrePost · 리포트와 같은 값을 보여야 해서 `max` 가 맞아 보이지만 기본 동작이 바뀌므로 사용자에게 묻는다.
+- 순서 — 공용 축약 + 시험(여덟 자리 합성 덱) → 쿼리 · 변환기 · C API → 뷰어.
+
+## 18. v56 준비 · push · 굽기 요청 (11-27)
+
+- **판정 꾸러미 `/data/koopark/Post_v56/`** — `check_v56.sh <SIF|local> <태그>` · `cmp_v56.py <옛> <새> [local]`. v55 꾸러미의 실행은 그대로(1절 erode7 분석이 운동을, 8절 세트 리포트가 덱 절점 세트를 이미 돌린다),
+  비교 규칙만 v55 → v56 으로 — erode7 운동(`motion/*.csv` · motion_analysis 세 값)만 바뀌고, 덱 절점 세트 CSV 0 → 15, 나머지(분석 7덱 · deep · 단면뷰 · LS-PrePost 그림 · 갤러리 · DynaAnalysis · 세그먼트 세트)는 그대로.
+- **로컬 예행** — `check_v56.sh <헤드 SIF(v55)> v55` · `check_v56.sh local local` → `cmp_v56.py v55 local` 「어긋난 것 0」(`cmp_v55_local.log`). erode7 최대 변위의 최대 1.529e21 → 8,600, 파트 21 2,426.64,
+  통째로 지워진 상태가 NaN 인 파트 13개, 절점 세트 1 · 3 · 4 피크 8,600.38, 「SID 파싱 실패」 v55 에만.
+- **a9 판정** — sphere 회귀 불요. 캠페인 덱은 `ERODE = 1` 이지만 8런 실측 지운 요소 0 → `forState()` 가 nullptr → 종전과 같은 계산.
+  a9 는 f64f1b4 가 올라가면 sphere `_mat_fields` 를 `card_fields` 로 갈아탄다 — 앞으로 `keyword_parser.py` 를 건드리면 a9 에 알린다.
+- **사용자 결정(11-27)** — v56 범위 「침식 절점 + 공용 함수 + 문서」. `git push origin 7a210a5:main`(3d2a903..7a210a5 — 851d318 · 9e9b667 · f64f1b4 · a9 4eee40f · 7a210a5). pykoocae-53 에 7a210a5 로 굽기 요청.

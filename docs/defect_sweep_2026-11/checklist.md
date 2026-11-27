@@ -99,6 +99,10 @@
 
 ## 14. 사용자 결정 넷(11-27)
 - [x] 침식 덱 떨어진 절점을 운동 지표에서 뺀다 — `data::LiveNodes` · MotionAnalyzer · 절점 세트 · 타깃 색 범위, 시험 셋 · erode7 전 · 뒤
-- [ ] v56 판정 꾸러미 · 로컬 예행 → a9 굽기 전 판정 → push → v56 굽기 요청
+- [x] v56 판정 꾸러미 · 로컬 예행(어긋남 0) → a9 판정(불요) → push 3d2a903..7a210a5 → v56 굽기 요청
+- [ ] v56 배포 확인 — `check_v56.sh <새 SIF> v56` → `cmp_v56.py v55 v56 local`
 - [x] 파이썬 고정폭 읽기 공용 함수 `core/keyword_fields.card_fields`(deep keyword_parser · contact_map, sphere 는 a9 선택) — 실덱 88곳 같음
-- [ ] 원시 내보내기 적분점 최대 · 평균 선택지
+- [ ] 원시 내보내기 적분점 최대 · 평균 선택지(v57 감) — 설계는 context-notes §17
+  - [ ] 공용 축약 `data::SolidIpLayout` 곁 — first(종전 · 기본) · max(LS-PrePost 「max IP. value」 — 물리량마다 쓰인 적분점의 최대) · mean(쓰인 적분점 평균 텐서 = 요소 중심값)
+  - [ ] D3plotQuery · StreamingQuery(쿼리 YAML · CLI `ip_mode`), D3plotToVtkConverter, C API — 시험 먼저(여덟 자리 합성 덱)
+  - [ ] koo_viewer(GUI SIF) 색 — 첫 자리만 · 지운 요소 섞음 · 겹친 절점 여러 번 · 셸 빠짐(단면 렌더 V · S · U 와 같은 꼴) — 기본값을 max 로 둘지 사용자에게
