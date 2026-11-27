@@ -3,6 +3,7 @@
 // 왜 있나 — 예전 명령은 화면 번호를 `:10 + 작업자 번호`(프로세스마다 0 부터)로 고정하고 `sleep 0.5` 만 기다렸다.
 // 같은 노드에서 분석기 둘이 겹치면 둘째 Xvfb 는 잠금에 막혀 못 뜨고 둘째 LS-PrePost 가 첫째의 화면에 붙어, 첫째가
 // 끝나며 화면을 닫으면 도중에 화면을 잃었다. 부하가 높으면 소켓이 1~3 s 늦게 생겨 화면을 못 열었다(2026-11-08).
+// 입출력이 포화된 헤드에서는 SIF 위 Xvfb 의 첫 시동이 21.5 s 걸려 15 s 기다림 상한을 넘겼다(rc 97 — v56 판정 11-27) — 느린 시동도 본다.
 // Xvfb 가 없는 머신에서는 건너뛴다.
 #include "kood3plot/render/LSPrePostRenderer.h"
 
@@ -112,6 +113,22 @@ int main() {
         const int r97 = wait_rc(spawn(LSPrePostRenderer::xvfbRunCommand("", fake.string(), (dir / "d.txt").string()),
                                       bin.string()));
         chk("rc 97 · 가짜 LS-PrePost 는 돌지 않았다", r97 == 97 && !fs::exists(dir / "d.txt"), std::to_string(r97));
+    }
+
+    std::printf("[느리게 뜨는 Xvfb — 16 s 뒤에 시동]\n");
+    {
+        // 진짜 Xvfb 앞에 16 s 쉬는 감싸개를 둔다 — 종전 기다림 상한(300 × 0.05 s = 15 s)이면 rc 97 이었다
+        const fs::path slow = dir / "slow";
+        fs::create_directories(slow);
+        {
+            std::ofstream f(slow / "Xvfb");
+            f << "#!/bin/sh\nsleep 16\nexec \"" << which("Xvfb") << "\" \"$@\"\n";
+        }
+        fs::permissions(slow / "Xvfb", fs::perms::owner_all);
+        const char* env_path = std::getenv("PATH");
+        const std::string path = slow.string() + ":" + (env_path ? env_path : "/usr/bin:/bin");
+        const int rs = wait_rc(spawn(LSPrePostRenderer::xvfbRunCommand("", fake.string(), (dir / "e.txt").string()), path));
+        chk("늦게 떠도 기다린다(rc 0)", rs == 0 && !first_line(dir / "e.txt").empty(), std::to_string(rs));
     }
 
     std::error_code ec;

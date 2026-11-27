@@ -54,6 +54,10 @@ def xvfb_cmd(exe: str, n: int, size: str) -> list[str]:
     return [sp, "--pdeathsig", "TERM", "--", *cmd] if sp else cmd
 
 
+#: 화면 소켓을 기다리는 상한(초) — LS-PrePost 렌더러(LSPrePostRenderer::xvfbRunCommand)의 120 s 와 같다
+START_WAIT_S = 120.0
+
+
 @contextlib.contextmanager
 def display(first: int = 140, last: int = 239, size: str = "2560x1600x24"):
     if local_alive(os.environ.get("DISPLAY")):
@@ -67,12 +71,21 @@ def display(first: int = 140, last: int = 239, size: str = "2560x1600x24"):
         if Path(f"/tmp/.X{n}-lock").exists() or Path(f"/tmp/.X11-unix/X{n}").exists():
             continue
         proc = subprocess.Popen(xvfb_cmd(exe, n, size), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(50):                                  # 소켓이 생길 때까지(최대 5 s)
-            if Path(f"/tmp/.X11-unix/X{n}").exists() or proc.poll() is not None:
-                break
+        # 소켓이 생길 때까지 기다린다(상한 START_WAIT_S). 종전에는 5 s 만 기다리고 Xvfb 가 살아만 있으면 소켓이 없어도 넘겨,
+        # 입출력이 포화된 헤드(첫 시동 21.5 s — v56 판정 2026-11-27)에서 그림이 화면에 붙지 못했다.
+        sock = Path(f"/tmp/.X11-unix/X{n}")
+        deadline = time.monotonic() + START_WAIT_S
+        while not sock.exists() and proc.poll() is None and time.monotonic() < deadline:
             time.sleep(0.1)
-        if proc.poll() is None:
+        if proc.poll() is None and sock.exists():
             break
+        if proc.poll() is None:                              # 살아 있지만 상한 안에 소켓이 안 생겼다
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            raise RuntimeError(f"Xvfb :{n} 이 {START_WAIT_S:.0f} s 안에 뜨지 않았다")
         proc = None                                          # 그 번호를 남이 막 잡았다 — 다음 번호
     if proc is None:
         raise RuntimeError(f"Xvfb 를 띄울 빈 화면 번호가 없다(:{first}–:{last})")

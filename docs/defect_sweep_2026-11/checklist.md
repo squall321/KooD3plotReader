@@ -106,3 +106,6 @@
   - [x] 공용 축약 `data::SolidIpLayout` 곁 — first(종전 · 기본) · max(LS-PrePost 「max IP. value」 — 물리량마다 쓰인 적분점의 최대) · mean(쓰인 적분점 평균 텐서 = 요소 중심값)
   - [x] D3plotQuery · StreamingQuery · D3plotToVtkConverter · C API — 시험 154(쿼리 YAML 은 쓰는 곳이 없어 둠)
   - [x] koo_viewer 색 — 사용자 결정 기본 max, `data::nodalVonMises`(지운 요소 · 겹친 절점 · 셸 층), 「Integration point」 칸 — 시험 24 · 뷰어 빌드 확인
+
+## 15. Xvfb 시동 기다림(11-27, v56 판정에서)
+- [x] LS-PrePost 렌더러 15 s → 120 s · deep 그림 5 s(소켓 없이 넘김) → 소켓까지 120 s — 시험 둘

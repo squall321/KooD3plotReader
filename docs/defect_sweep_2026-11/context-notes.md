@@ -1179,3 +1179,14 @@ First = 자리 0(날것 — 종전 값과 비트까지 같다), Max = 쓰인 자
 **시험** — `test_ip_mode_export`(합성 여덟 자리 덱 — 쿼리 · 스트리밍 쿼리 · VTK 왕복 · C API, 154 검사), `test_nodal_von_mises`(메모리 덱 — 셋 방식 · 지운 요소 · 겹친 절점 · 셸 층, 24 검사).
 C++ 렌더 켠 36 · 끈 9 통과. 뷰어는 `.work/gui_build` 에서 빌드만 확인(화면은 못 띄운다). VTK 작성기는 6성분을 3×3 텐서 9칸으로 쓴다(시험이 성분 수로 건너뛴다).
 - 함정 — `kood3plot_net` 을 빌드하면 추적 중인 `vis-app-net/native/linux-x64/libkood3plot_net.so.1.0.0` 이 덮인다 — 커밋 전에 `git checkout --` 로 되돌린다(새 C API 를 .NET 쪽에 싣는 것은 따로 정할 일).
+
+## 20. Xvfb 시동 기다림 — 부하 때 렌더 · 그림이 화면을 못 얻던 것 (11-27, pykoocae-53 v56 판정에서)
+
+- **보고(pykoocae-53, v56 판정 중간)** — 굽기 OK(헤드리스 906d17be · GUI 481c9a20 · tar 283910e0, VERSION 7a210a5). cmp_v56 어긋남 3건(psr_vm · cfg_sv · 5b 갤러리)이
+  모두 rc 97 「Xvfb 를 띄우지 못했다(-displayfd)」. 그 시각 헤드 iowait 48% · /data jbd2 D 상태 · 스왑 40 GB. SIF(/data 위) Xvfb 첫 시동 21.5 s, 이어서 0.35 s.
+  `LSPrePostRenderer::xvfbRunCommand` 의 기다림 상한이 300 × 0.05 s = 15 s 였다. 그쪽은 SIF 를 NVMe 로 옮겨 4 · 5 · 5b 절만 다시 돌린다.
+- **같은 꼴 하나 더** — deep 그림 꾸러미 `figures/xvfb.py display()` 는 소켓을 5 s 만 기다리고, Xvfb 가 살아만 있으면 소켓이 없어도 그 화면을 넘겼다.
+- **고침** — 둘 다 상한 120 s(LS-PrePost 렌더러 2400 × 0.05 s, 그림 `START_WAIT_S = 120`). Xvfb 가 죽으면 곧바로 빠져나오니 늘려도 잃는 것은 멈춘 Xvfb 를 더 기다리는 시간뿐이다.
+  그림은 소켓이 생긴 뒤에야 넘기고, 상한 안에 안 생기면 끄고 RuntimeError.
+- **시험 먼저** — `test_lspp_xvfb` 에 16 s 뒤 뜨는 Xvfb(진짜 Xvfb 앞에 sleep 감싸개 — 종전 rc 97 → 고친 뒤 rc 0),
+  `test_figures.py::test_display_waits_for_slow_xvfb`(7 s 감싸개 — 종전 소켓 없이 넘김 → 고친 뒤 통과). C++ 36 · 9, 그림 시험 39 통과.

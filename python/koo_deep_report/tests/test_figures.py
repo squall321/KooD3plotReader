@@ -512,3 +512,24 @@ def test_local_alive_rejects_stale_lock(monkeypatch, tmp_path):
     (tmp_path / ".X150-lock").write_text(f"{os.getpid():>10}\n")
     assert xvfb.local_alive(":150.0")                            # 살아 있는 PID
     assert not xvfb.local_alive(":151") and not xvfb.local_alive("localhost:10.0")
+
+
+def test_display_waits_for_slow_xvfb(monkeypatch, tmp_path):
+    """입출력이 포화된 헤드에서는 Xvfb 첫 시동이 20 s 를 넘는다(v56 판정 2026-11-27, 21.5 s). 종전에는 소켓을 5 s 만 기다리고
+    Xvfb 가 살아만 있으면 소켓이 없어도 그 화면을 넘겨 그림이 화면에 붙지 못했다 — 소켓이 생긴 뒤에야 넘긴다."""
+    import shutil
+    import stat
+    from pathlib import Path
+    from koo_deep_report.figures import xvfb
+    real = shutil.which("Xvfb")
+    if real is None:
+        pytest.skip("Xvfb 없음")
+    slow = tmp_path / "Xvfb"
+    slow.write_text(f'#!/bin/sh\nsleep 7\nexec "{real}" "$@"\n')
+    slow.chmod(slow.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    which = shutil.which
+    monkeypatch.setattr(xvfb.shutil, "which", lambda name: str(slow) if name == "Xvfb" else which(name))
+    with xvfb.display(first=180, last=189) as d:
+        n = d.lstrip(":").split(".")[0]
+        assert Path(f"/tmp/.X11-unix/X{n}").exists(), f"넘겨받은 화면 {d} 의 소켓이 아직 없다"

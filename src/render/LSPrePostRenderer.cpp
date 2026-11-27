@@ -627,10 +627,12 @@ std::string LSPrePostRenderer::xvfbRunCommand(const std::string& gl_prefix, cons
     // -displayfd 3: 빈 번호를 서버가 고르고(잠금으로 겨룬다) 연결을 받을 준비가 된 뒤 번호를 fd 3 에 쓴다.
     // setpriv --pdeathsig: 이 셸이 죽으면 Xvfb 도 같이 — 고아가 apptainer 마운트를 붙잡지 않게(없으면 그냥 띄운다).
     // Xvfb 출력은 버린다 — 쓰이는 번호를 건너뛸 때마다 「server already running」 을 찍어 렌더 로그를 덮는다.
+    // 번호를 기다리는 상한은 2400 × 0.05 s = 120 s 다. Xvfb 가 죽으면 곧바로 빠져나오니 늘려도 잃는 것은 멈춘 Xvfb 를 더 기다리는
+    // 시간뿐이다 — 종전 15 s 는 입출력이 포화된 헤드에서 SIF 위 Xvfb 의 첫 시동(21.5 s)을 못 기다려 rc 97 이었다(v56 판정 2026-11-27).
     c << "F=$(mktemp /tmp/lspp_xvfb.XXXXXX) || exit 97;"
       << " SP=; command -v setpriv >/dev/null 2>&1 && SP='setpriv --pdeathsig TERM --';"
       << " $SP Xvfb -displayfd 3 -ac -screen 0 1600x1200x24 -nolisten tcp -noreset 3>\"$F\" >/dev/null 2>&1 & XVFB_PID=$!;"
-      << " i=0; while [ ! -s \"$F\" ] && kill -0 $XVFB_PID 2>/dev/null && [ $i -lt 300 ]; do sleep 0.05; i=$((i+1)); done;"
+      << " i=0; while [ ! -s \"$F\" ] && kill -0 $XVFB_PID 2>/dev/null && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done;"
       << " N=$(cat \"$F\" 2>/dev/null); rm -f \"$F\";"
       << " if [ -z \"$N\" ] || ! kill -0 $XVFB_PID 2>/dev/null; then"
       << " echo 'Xvfb 를 띄우지 못했다(-displayfd)' >&2; kill $XVFB_PID 2>/dev/null; wait $XVFB_PID 2>/dev/null; exit 97; fi;"
