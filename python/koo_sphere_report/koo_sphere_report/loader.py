@@ -175,35 +175,33 @@ def _deck_end_time(output_dir: Path) -> float | None:
     return None
 
 
-def _mat_fields(line: str, n: int = 8) -> list[str]:
-    """키워드 카드 한 줄을 필드로 나눈다 — 쉼표 · 10칸 고정폭 · 공백 차례로.
+def _import_card_fields():
+    """deep 의 고정폭 카드 분해기를 소프트 임포트. 없으면 None.
 
-    **10칸 판별은 원본 줄(rstrip 만)에서 해야 한다.** 앞 공백을 먼저 지우면
-    제 칸 오른쪽 끝에만 값이 있는 필드가 옆 칸과 붙는다 — `         1` 과
-    `7.8500e-09` 가 `17.8500e-09` 한 덩어리가 되어, 공백으로만 나누면 두 번째
-    토큰이 **포아송비**가 된다(밀도가 7.85e-09 대신 0.30).
+    **구현을 공유한다** — 같은 덱을 두 도구가 다르게 읽으면 안 된다.
+    2026-11-27 에 `core/keyword_fields.card_fields` 로 공용화되기 전에는 여기
+    `_mat_fields` 라는 사본이 있었고, 사본을 두는 동안은 규칙이 갈라질 여지가
+    남아 있었다. 못 들여오면 **밀도를 못 읽은 것으로 둔다** — 몰래 다른 규칙으로
+    읽는 것보다 판정을 못 했다고 말하는 쪽이 낫다(호출측이 사유를 남긴다).
 
-    규칙은 deep 의 `core/keyword_parser.py` `_read_fields` 와 같게 둔다 —
-    같은 덱을 두 도구가 다르게 읽으면 안 된다. (사사로이 쓰는 함수라 가져다
-    쓰지 않고 같은 규칙만 맞춘다. 의존을 늘리면 회귀 판정 범위가 넓어진다.)
+    `card_fields` 는 **패딩을 하지 않는다**(`['Steel']` 처럼 길이가 1 일 수 있고
+    빈 줄은 `[]`). 색인을 그냥 읽으면 한 단어짜리 재료 제목에서 IndexError 다.
     """
-    raw = line.rstrip()
-    stripped = raw.strip()
-    if not stripped:
-        return [""] * n
-    if "," in stripped:
-        parts = [p.strip() for p in stripped.split(",")]
-        return parts[:n] + [""] * max(0, n - len(parts))
-    if len(raw) >= 20:
-        n_slots = min(n, (len(raw) + 9) // 10)
-        looks_fixed = all(
-            " " not in raw[i * 10:(i + 1) * 10].strip()
-            for i in range(n_slots)
-        )
-        if looks_fixed:
-            return [raw[i * 10:(i + 1) * 10].strip() for i in range(n)]
-    parts = stripped.split()
-    return parts[:n] + [""] * max(0, n - len(parts))
+    try:
+        from koo_deep_report.core.keyword_fields import card_fields
+        return card_fields
+    except Exception:
+        pass
+    try:
+        import sys
+        # loader.py → koo_sphere_report → python/ → koo_deep_report
+        sibling = Path(__file__).resolve().parents[2] / "koo_deep_report"
+        if sibling.exists() and str(sibling) not in sys.path:
+            sys.path.insert(0, str(sibling))
+        from koo_deep_report.core.keyword_fields import card_fields
+        return card_fields
+    except Exception:
+        return None
 
 
 def _deck_density(output_dir: Path) -> float | None:
@@ -216,6 +214,9 @@ def _deck_density(output_dir: Path) -> float | None:
     """
     kf = _deck_file(output_dir)
     if kf is None:
+        return None
+    card_fields = _import_card_fields()
+    if card_fields is None:
         return None
     dens: list[float] = []
     try:
@@ -231,8 +232,8 @@ def _deck_density(output_dir: Path) -> float | None:
         if not want or not s or s.startswith("$"):
             continue
         # *MAT 첫 데이터 줄: MID RO ... (제목 줄은 숫자가 아니라 걸러진다)
-        f = _mat_fields(ln)
-        if f[1]:
+        f = card_fields(ln)
+        if len(f) >= 2 and f[1]:
             try:
                 ro = float(f[1])
             except ValueError:

@@ -56,3 +56,21 @@ def test_median_of_many(tmp_path):
                         "*MAT_ELASTIC\n         22.7000e-09 70000.000      0.33\n"
                         "*MAT_ELASTIC\n         31.2000e-09  3000.000      0.40\n")
     assert _deck_density(d) == 2.70e-09
+
+
+def test_one_word_title_line(tmp_path):
+    """한 토큰짜리 제목 줄 — 필드가 하나뿐이어도 죽지 않고 다음 줄을 읽는다.
+
+    `card_fields` 는 패딩을 하지 않아 `['Steel']` 을 돌려준다. `f[1]` 을 그냥
+    읽으면 IndexError 다. 재료 제목이 한 단어인 덱은 흔하다(Steel · PCB · Cu).
+    """
+    d = _deck(tmp_path, "*MAT_ELASTIC_TITLE\n"
+                        "Steel\n"
+                        "         17.8500e-09210000.000      0.30\n")
+    assert _deck_density(d) == 7.85e-09
+
+
+def test_mat_card_with_single_field(tmp_path):
+    """데이터 줄이 한 칸뿐인 비정상 카드 — 죽지 않고 None."""
+    d = _deck(tmp_path, "*MAT_ELASTIC\n         1\n")
+    assert _deck_density(d) is None
