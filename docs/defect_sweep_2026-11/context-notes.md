@@ -1157,3 +1157,25 @@ b1476e9(contact_map — 파트 · 세그먼트 세트만 읽는다)는 이 덱 �
 - **a9 판정** — sphere 회귀 불요. 캠페인 덱은 `ERODE = 1` 이지만 8런 실측 지운 요소 0 → `forState()` 가 nullptr → 종전과 같은 계산.
   a9 는 f64f1b4 가 올라가면 sphere `_mat_fields` 를 `card_fields` 로 갈아탄다 — 앞으로 `keyword_parser.py` 를 건드리면 a9 에 알린다.
 - **사용자 결정(11-27)** — v56 범위 「침식 절점 + 공용 함수 + 문서」. `git push origin 7a210a5:main`(3d2a903..7a210a5 — 851d318 · 9e9b667 · f64f1b4 · a9 4eee40f · 7a210a5). pykoocae-53 에 7a210a5 로 굽기 요청.
+
+## 19. 적분점 선택지 · 뷰어 색 (11-27, v57 감 — 사용자 결정 둘)
+
+**사용자 결정** — 원시 내보내기 「적분점 최대 · 평균 선택지를 더한다」, 뷰어 기본값 「max」.
+
+**공용 축약** — `data::IpMode { First, Max, Mean }` · `ipModeFromString` · `ipModeName` · `solidIpReduce(blk, L, mode, q)`(`SolidIpLayout.hpp`).
+First = 자리 0(날것 — 종전 값과 비트까지 같다), Max = 쓰인 자리마다 낸 값의 최대(LS-PrePost 「max IP. value」 — 성분도 같은 규칙), Mean = 쓰인 자리 평균 블록(요소 중심값). 한 자리 덱은 셋이 같다.
+
+**내보내기(기본 First 유지 — 날것 경로)** — `D3plotQuery::ipMode()` · `StreamingQuery::ipMode()`(응력 6 · von Mises · 압력 · ε_p),
+`D3plotToVtkOptions::ip_mode`(응력 6성분 · ε_p, 블록이 모자라면 범위 밖 읽기를 막는다), C API `koo_read_solid_element_stress(handle, state, ip_mode, buf[num_solids×7])`
+(`KOO_IP_FIRST/MAX/MEAN`). 쿼리 YAML(`QueryConfig`)은 저장소 안에 쓰는 곳이 없어 손대지 않았다.
+- 덤으로 바로잡은 것 — `koo_read_solid_stress` 주석이 버퍼를 「num_solids × 6」 이라 했지만 구현은 원본 워드 전체(num_solids × NV3D)를 요구해 주석대로 잡으면 늘 OUT_OF_MEMORY 였다 — 주석을 실제 동작으로.
+- 메모만 — `KeywordExporter::writeInitialStressSolid` 는 *INITIAL_STRESS_SOLID 를 적분점 하나(npt 1) · 첫 자리 값으로, 16칸 필드로 쓴다(카드 꼴이 규격과 맞는지 따로 봐야 한다). 배포판에 없는 라이브러리 경로.
+
+**뷰어(koo_viewer, GUI SIF)** — `SimData::getVonMisesFringe` 가 종전에 솔리드 첫 자리만 읽고 · 지운 요소의 0 을 섞고 · 사면체 겹친 절점을 다섯 번 세고 · 셸을 빼놓았다
+(단면 렌더 V · S · U 와 같은 꼴). `data::nodalVonMises`(새 머리 파일 — 단면 렌더를 끈 GUI 빌드에서도 쓰려고)로 바꿨다 — 솔리드 적분점 · 셸 층을 `SimData::ipMode`(기본 Max)로 줄이고,
+지운 요소를 빼고, 요소의 고유 절점에 한 번씩. 「Von Mises Fringe」 를 켜면 「Integration point」 칸(max · mean · first)이 나오고 모든 화면이 함께 따른다.
+화면이 매 프레임 묻는 것을 상태 · 방식이 같으면 지난 결과로 돌려준다(여덟 자리 덱 계산이 늘었다).
+
+**시험** — `test_ip_mode_export`(합성 여덟 자리 덱 — 쿼리 · 스트리밍 쿼리 · VTK 왕복 · C API, 154 검사), `test_nodal_von_mises`(메모리 덱 — 셋 방식 · 지운 요소 · 겹친 절점 · 셸 층, 24 검사).
+C++ 렌더 켠 36 · 끈 9 통과. 뷰어는 `.work/gui_build` 에서 빌드만 확인(화면은 못 띄운다). VTK 작성기는 6성분을 3×3 텐서 9칸으로 쓴다(시험이 성분 수로 건너뛴다).
+- 함정 — `kood3plot_net` 을 빌드하면 추적 중인 `vis-app-net/native/linux-x64/libkood3plot_net.so.1.0.0` 이 덮인다 — 커밋 전에 `git checkout --` 로 되돌린다(새 C API 를 .NET 쪽에 싣는 것은 따로 정할 일).

@@ -248,11 +248,14 @@ void D3plotToVtkConverter::addCellData(
             stress_array.num_components = 6;  // Voigt notation
             stress_array.data.reserve(mesh.num_solids * 6);
 
+            const data::SolidIpLayout L = data::SolidIpLayout::from(control);
             for (size_t i = 0; i < mesh.num_solids; ++i) {
                 size_t offset = i * control.NV3D;
-                // D3plot solid stress: Sxx, Syy, Szz, Sxy, Syz, Szx
+                if (offset + static_cast<size_t>(control.NV3D) > state.solid_data.size()) break;
+                const double* blk = state.solid_data.data() + offset;
+                // D3plot solid stress: Sxx, Syy, Szz, Sxy, Syz, Szx — 적분점 여덟 자리 덱은 options_.ip_mode 로 성분마다 줄인다
                 for (int j = 0; j < 6; ++j) {
-                    stress_array.data.push_back(state.solid_data[offset + j]);
+                    stress_array.data.push_back(data::solidIpReduce(blk, L, options_.ip_mode, [j](const double* p) { return p[j]; }));
                 }
             }
 
@@ -269,10 +272,13 @@ void D3plotToVtkConverter::addCellData(
         eff_pstrain_array.num_components = 1;
         eff_pstrain_array.data.reserve(mesh.num_solids);
 
+        const data::SolidIpLayout L = data::SolidIpLayout::from(control);
         for (size_t i = 0; i < mesh.num_solids; ++i) {
             size_t offset = i * control.NV3D;
+            if (offset + static_cast<size_t>(control.NV3D) > state.solid_data.size()) break;
             // Effective plastic strain is typically at index 6 (after 6 stress components)
-            eff_pstrain_array.data.push_back(state.solid_data[offset + 6]);
+            eff_pstrain_array.data.push_back(data::solidIpReduce(state.solid_data.data() + offset, L, options_.ip_mode,
+                                                                  [](const double* p) { return p[6]; }));
         }
 
         vtk_mesh.cell_data.push_back(eff_pstrain_array);

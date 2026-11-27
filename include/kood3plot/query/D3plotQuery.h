@@ -30,6 +30,7 @@
  * @endcode
  */
 
+#include "kood3plot/data/SolidIpLayout.hpp"
 #include "PartSelector.h"
 #include "QuantitySelector.h"
 #include "TimeSelector.h"
@@ -277,6 +278,14 @@ public:
      * std::cout << "Extracted " << result.size() << " values\n";
      * @endcode
      */
+    /**
+     * @brief 적분점 여덟 자리 솔리드의 값을 요소 하나로 줄이는 방식
+     *
+     * First(기본, 종전 — 첫 자리 날것) · Max(LS-PrePost 「max IP. value」 — 물리량마다 쓰인 자리의 최대) ·
+     * Mean(쓰인 자리 평균 텐서 — 요소 중심값). 한 자리 덱은 셋이 같다.
+     */
+    D3plotQuery& ipMode(data::IpMode mode);
+
     QueryResult execute();
 
     /**

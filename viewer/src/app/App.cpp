@@ -292,6 +292,16 @@ void App::run(const std::string& d3plotPath) {
 
             ImGui::Separator();
             ImGui::Checkbox("Von Mises Fringe", &useFringe);
+            if (useFringe) {
+                // 적분점 여덟 자리 솔리드 · 셸 층의 축약 — max 가 LS-PrePost 기본(「max IP. value」) · 리포트와 같다
+                const char* ipModes[] = {"max", "mean", "first"};
+                int ipSel = SimData::ipMode == kood3plot::data::IpMode::Mean ? 1
+                          : SimData::ipMode == kood3plot::data::IpMode::First ? 2 : 0;
+                if (ImGui::Combo("Integration point", &ipSel, ipModes, 3)) {
+                    SimData::ipMode = ipSel == 1 ? kood3plot::data::IpMode::Mean
+                                    : ipSel == 2 ? kood3plot::data::IpMode::First : kood3plot::data::IpMode::Max;
+                }
+            }
         } else {
             ImGui::Text("Loading states...");
             ImGui::ProgressBar(0.5f);  // TODO: actual progress

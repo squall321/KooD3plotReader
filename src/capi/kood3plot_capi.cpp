@@ -4,6 +4,7 @@
  */
 
 #include "kood3plot_capi.h"
+#include "kood3plot/data/SolidIpLayout.hpp"
 #include "kood3plot/D3plotReader.hpp"
 #include "kood3plot/Version.hpp"
 
@@ -588,6 +589,47 @@ KOO_API koo_error_t koo_read_solid_stress(koo_handle_t handle, int32_t state_ind
 
         for (size_t i = 0; i < stress.size(); i++) {
             buffer[i] = static_cast<float>(stress[i]);
+        }
+
+        return set_error(KOO_SUCCESS);
+    }
+    catch (const std::exception&) {
+        return set_error(KOO_ERROR_READ_FAILED);
+    }
+}
+
+KOO_API koo_error_t koo_read_solid_element_stress(koo_handle_t handle, int32_t state_index, int32_t ip_mode,
+                                                  float* buffer, int32_t buffer_size) {
+    if (!buffer) return set_error(KOO_ERROR_INVALID_HANDLE);
+    kood3plot::data::IpMode mode;
+    switch (ip_mode) {
+        case KOO_IP_FIRST: mode = kood3plot::data::IpMode::First; break;
+        case KOO_IP_MAX:   mode = kood3plot::data::IpMode::Max; break;
+        case KOO_IP_MEAN:  mode = kood3plot::data::IpMode::Mean; break;
+        default: return set_error(KOO_ERROR_INVALID_INDEX);
+    }
+
+    auto* data = get_handle(handle);
+    if (!data || !data->reader) return set_error(KOO_ERROR_INVALID_HANDLE);
+
+    if (!ensure_state_loaded(data, state_index)) return set_error(KOO_ERROR_READ_FAILED);
+
+    try {
+        const auto& ctrl = data->reader->get_control_data();
+        if (ctrl.NV3D < 7) return set_error(KOO_ERROR_INVALID_FORMAT);
+        const size_t nv = static_cast<size_t>(ctrl.NV3D);
+        const auto& words = data->states[state_index].solid_data;
+        const size_t num_solids = words.size() / nv;
+        if (static_cast<size_t>(buffer_size) < num_solids * 7) return set_error(KOO_ERROR_OUT_OF_MEMORY);
+
+        // 적분점 여덟 자리 솔리드는 ip_mode 로 요소 값 하나를 낸다 — Max 는 성분마다 쓰인 자리의 최대, Mean 은 평균 텐서
+        const kood3plot::data::SolidIpLayout L = kood3plot::data::SolidIpLayout::from(ctrl);
+        for (size_t i = 0; i < num_solids; ++i) {
+            const double* blk = words.data() + i * nv;
+            for (int j = 0; j < 7; ++j) {
+                buffer[i * 7 + static_cast<size_t>(j)] = static_cast<float>(
+                    kood3plot::data::solidIpReduce(blk, L, mode, [j](const double* p) { return p[j]; }));
+            }
         }
 
         return set_error(KOO_SUCCESS);

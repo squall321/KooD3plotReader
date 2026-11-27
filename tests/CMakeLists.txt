@@ -83,6 +83,20 @@ if(TARGET kood3plot_writer)
     add_test(NAME SetDeletedParents COMMAND test_set_deleted_parents)
 endif()
 
+# 뷰어 색 — 절점 von Mises(적분점 · 층 축약, 지운 요소 제외, 겹친 절점 한 번) 메모리 덱
+add_executable(test_nodal_von_mises test_nodal_von_mises.cpp)
+target_link_libraries(test_nodal_von_mises PRIVATE kood3plot)
+target_include_directories(test_nodal_von_mises PRIVATE ${CMAKE_SOURCE_DIR}/include)
+add_test(NAME NodalVonMises COMMAND test_nodal_von_mises)
+
+# 내보내기 적분점 선택지 — 쿼리 · 스트리밍 쿼리 · VTK 변환기 · C API 가 여덟 자리 솔리드를 first · max · mean 으로 줄인다(합성 d3plot 왕복)
+if(TARGET kood3plot_writer AND TARGET kood3plot_query AND TARGET kood3plot_converter AND TARGET kood3plot_net)
+    add_executable(test_ip_mode_export test_ip_mode_export.cpp)
+    target_link_libraries(test_ip_mode_export PRIVATE kood3plot_query kood3plot_converter kood3plot_net kood3plot kood3plot_writer)
+    target_include_directories(test_ip_mode_export PRIVATE ${CMAKE_SOURCE_DIR}/include)
+    add_test(NAME IpModeExport COMMAND test_ip_mode_export)
+endif()
+
 # MotionAnalyzer tests (합성 d3plot 왕복) — 절점 ID 규약·없는 파트·IV 속도
 if(TARGET kood3plot_writer)
     add_executable(test_motion_analyzer test_motion_analyzer.cpp)

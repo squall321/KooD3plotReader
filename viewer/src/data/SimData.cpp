@@ -148,52 +148,21 @@ std::vector<float> SimData::getDeformedCoords(int stateIdx) const {
 std::vector<float> SimData::getVonMisesFringe(int stateIdx) const {
     std::vector<float> fringe(mesh.nodes.size(), 0.0f);
     if (stateIdx < 0 || stateIdx >= numStates()) return fringe;
+    if (stateIdx == fringeCacheState_ && ipMode == fringeCacheMode_ && fringeCache_.size() == fringe.size()) return fringeCache_;
 
-    const auto& st = states[stateIdx];
-    if (st.solid_data.empty()) return fringe;
-
-    int nv3d = control.NV3D;
-    if (nv3d < 7) return fringe;
-
-    // Per-node: average Von Mises from connected elements
-    std::vector<float> nodeSum(mesh.nodes.size(), 0.0f);
-    std::vector<int> nodeCount(mesh.nodes.size(), 0);
-
-    float globalMax = 0.0f;
-
-    for (size_t ei = 0; ei < mesh.solids.size(); ++ei) {
-        size_t base = ei * nv3d;
-        if (base + 5 >= st.solid_data.size()) break;
-
-        double sxx = st.solid_data[base+0];
-        double syy = st.solid_data[base+1];
-        double szz = st.solid_data[base+2];
-        double sxy = st.solid_data[base+3];
-        double syz = st.solid_data[base+4];
-        double szx = st.solid_data[base+5];
-        double d1 = sxx-syy, d2 = syy-szz, d3 = szz-sxx;
-        float vm = static_cast<float>(std::sqrt(0.5*(d1*d1+d2*d2+d3*d3) + 3.0*(sxy*sxy+syz*syz+szx*szx)));
-
-        if (vm > globalMax) globalMax = vm;
-
-        const auto& elem = mesh.solids[ei];
-        for (int32_t nid : elem.node_ids) {
-            int ni = nid - 1;  // 1-based → 0-based
-            if (ni >= 0 && ni < static_cast<int>(mesh.nodes.size())) {
-                nodeSum[ni] += vm;
-                nodeCount[ni]++;
-            }
-        }
-    }
+    // 종전에는 솔리드 첫 적분점만 읽고, 지운 요소의 0 을 섞고, 사면체의 겹친 절점을 여러 번 세고, 셸을 빼놓았다 —
+    // LS-PrePost · 리포트와 같은 값이 되게 nodalVonMises 로 낸다
+    const kood3plot::data::NodalVonMises r = kood3plot::data::nodalVonMises(mesh, control, states[stateIdx], ipMode);
 
     // Normalize to [0, 1]
-    if (globalMax > 1e-10f) {
+    if (r.element_max > 1e-10) {
         for (size_t i = 0; i < fringe.size(); ++i) {
-            if (nodeCount[i] > 0) {
-                fringe[i] = (nodeSum[i] / nodeCount[i]) / globalMax;
-            }
+            fringe[i] = static_cast<float>(r.nodal[i] / r.element_max);
         }
     }
 
+    fringeCacheState_ = stateIdx;
+    fringeCacheMode_ = ipMode;
+    fringeCache_ = fringe;
     return fringe;
 }

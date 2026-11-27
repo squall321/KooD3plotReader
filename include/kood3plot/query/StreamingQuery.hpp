@@ -40,6 +40,7 @@
 
 #pragma once
 
+#include "kood3plot/data/SolidIpLayout.hpp"
 #include "kood3plot/D3plotReader.hpp"
 #include "kood3plot/query/PartSelector.h"
 #include "kood3plot/query/QuantitySelector.h"
@@ -308,6 +309,11 @@ public:
      * @brief Set value filter
      */
     StreamingQuery& whereValue(const ValueFilter& filter);
+
+    /**
+     * @brief 적분점 여덟 자리 솔리드의 축약 방식 — First(기본, 첫 자리 날것) · Max(LS-PrePost 「max IP. value」) · Mean(평균 텐서)
+     */
+    StreamingQuery& ipMode(data::IpMode mode);
 
     // ============================================================
     // Iteration

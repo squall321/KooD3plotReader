@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "kood3plot/data/SolidIpLayout.hpp"
 #include "kood3plot/converter/VtkReader.h"
 #include "kood3plot/converter/VtkWriter.h"
 #include "kood3plot/data/Mesh.hpp"
@@ -34,6 +35,9 @@ struct D3plotToVtkOptions {
     bool export_stress = true;             ///< Export element stress
     bool export_strain = false;            ///< Export element strain
     bool export_plastic_strain = false;    ///< Export element plastic strain
+
+    /// 적분점 여덟 자리 솔리드의 축약 — First(기본, 첫 자리 날것) · Max(성분마다 쓰인 자리의 최대 — LS-PrePost 「max IP. value」) · Mean(평균 텐서)
+    data::IpMode ip_mode = data::IpMode::First;
 
     // VTK writer options
     VtkFormat vtk_format = VtkFormat::LEGACY_ASCII;

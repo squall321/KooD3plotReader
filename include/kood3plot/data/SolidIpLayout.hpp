@@ -3,8 +3,10 @@
 
 #include "kood3plot/data/ControlData.hpp"
 
+#include <cctype>
 #include <cstddef>
 #include <cstring>
+#include <string>
 
 namespace kood3plot {
 namespace data {
@@ -103,6 +105,52 @@ inline void solidIpMean(const double* blk, const SolidIpLayout& L, const SolidIp
         }
         out[w] = p0[w] + dev / static_cast<double>(set.n);
     }
+}
+
+/**
+ * @brief 적분점 여덟 자리 솔리드의 값을 요소 하나로 줄이는 방식 — 내보내기(쿼리 · 변환기 · C API)와 뷰어가 고른다
+ *
+ * - First — 자리 0(날것 그대로, 종전 내보내기의 값). 한 자리 덱은 요소 블록 그대로.
+ * - Max   — 쓰인 자리마다 낸 값의 최대. LS-PrePost 기본 「max IP. value」 와 같고 분석기 리포트의 요소 값과 같다.
+ * - Mean  — 쓰인 자리의 평균 블록(앞 7 워드 — 응력 6 · ε_p)에서 낸 값. 요소 중심값이고 겉면 분석이 쓰는 값이다.
+ * 한 자리 덱은 셋이 모두 같다.
+ */
+enum class IpMode { First, Max, Mean };
+
+/// "first" · "max" · "mean"(대소문자 무관) → IpMode. 모르는 이름이면 false
+inline bool ipModeFromString(const std::string& s, IpMode& out) {
+    std::string t;
+    for (char c : s) t += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (t == "first") { out = IpMode::First; return true; }
+    if (t == "max") { out = IpMode::Max; return true; }
+    if (t == "mean") { out = IpMode::Mean; return true; }
+    return false;
+}
+
+inline const char* ipModeName(IpMode m) {
+    return m == IpMode::Max ? "max" : m == IpMode::Mean ? "mean" : "first";
+}
+
+/**
+ * @brief 요소 블록(blk — L.nv 워드)의 값 하나를 mode 로 줄인다
+ *
+ * q(p) 는 적분점 블록 p(p[0..5] 응력 · p[6] ε_p)에서 낸 값이다. Mean 은 평균 블록 7 워드를 q 에 넘긴다.
+ */
+template <typename Q>
+double solidIpReduce(const double* blk, const SolidIpLayout& L, IpMode mode, Q q) {
+    if (L.nip <= 1 || mode == IpMode::First) return q(blk);
+    const SolidIpSet set = solidIps(blk, L);
+    if (mode == IpMode::Max) {
+        double v = q(blk + static_cast<std::ptrdiff_t>(set.ip[0]) * L.stride);
+        for (int k = 1; k < set.n; ++k) {
+            const double w = q(blk + static_cast<std::ptrdiff_t>(set.ip[k]) * L.stride);
+            if (w > v) v = w;
+        }
+        return v;
+    }
+    double mean[7];
+    solidIpMean(blk, L, set, 0, 7, mean);
+    return q(mean);
 }
 
 } // namespace data

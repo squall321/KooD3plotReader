@@ -269,15 +269,35 @@ KOO_API koo_error_t koo_read_acceleration(koo_handle_t handle, int32_t state_ind
                                           float* buffer, int32_t buffer_size);
 
 /**
- * @brief Read solid stress data for a specific state
+ * @brief Read raw solid element words for a specific state
  * @param handle File handle
  * @param state_index State index (0-based)
- * @param buffer Output buffer [num_solids * 6] (sigma_xx, sigma_yy, sigma_zz, tau_xy, tau_yz, tau_zx)
- * @param buffer_size Size of buffer in floats
+ * @param buffer Output buffer [num_solids * NV3D] — the element block as stored in d3plot: NV3D words per solid
+ *               (sigma_xx, sigma_yy, sigma_zz, tau_xy, tau_yz, tau_zx, eff. plastic strain, history variables, ...;
+ *               NINTSLD 8 decks repeat that block for each of the 8 integration points). Not 6 floats per solid.
+ * @param buffer_size Size of buffer in floats (KOO_ERROR_OUT_OF_MEMORY if smaller than num_solids * NV3D)
  * @return Error code
+ * @see koo_read_solid_element_stress for one value set per element
  */
 KOO_API koo_error_t koo_read_solid_stress(koo_handle_t handle, int32_t state_index,
                                           float* buffer, int32_t buffer_size);
+
+/** Integration point reduction for 8-point (NINTSLD 8) solids — single-point decks give the same values for all modes */
+#define KOO_IP_FIRST 0  /* first integration point (raw, as koo_read_solid_stress word 0..6) */
+#define KOO_IP_MAX   1  /* per quantity, max over used integration points (LS-PrePost "max IP. value") */
+#define KOO_IP_MEAN  2  /* mean tensor over used integration points (element center value) */
+
+/**
+ * @brief Read one stress set per solid element, reducing 8-point solids by ip_mode
+ * @param handle File handle
+ * @param state_index State index (0-based)
+ * @param ip_mode KOO_IP_FIRST, KOO_IP_MAX or KOO_IP_MEAN
+ * @param buffer Output buffer [num_solids * 7] (sigma_xx, sigma_yy, sigma_zz, tau_xy, tau_yz, tau_zx, eff. plastic strain)
+ * @param buffer_size Size of buffer in floats
+ * @return Error code (KOO_ERROR_INVALID_INDEX for an unknown ip_mode, KOO_ERROR_INVALID_FORMAT for a deck with fewer than 7 solid words)
+ */
+KOO_API koo_error_t koo_read_solid_element_stress(koo_handle_t handle, int32_t state_index, int32_t ip_mode,
+                                                  float* buffer, int32_t buffer_size);
 
 /**
  * @brief Read shell stress data for a specific state

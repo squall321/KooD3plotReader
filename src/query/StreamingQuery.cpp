@@ -236,6 +236,9 @@ struct StreamingQuery::Impl {
     TimeSelector time_selector;
     ValueFilter value_filter;
 
+    // 적분점 여덟 자리 솔리드의 축약 방식(기본 First — 종전 값)
+    data::IpMode ip_mode = data::IpMode::First;
+
     // State
     std::atomic<bool> cancelled{false};
     StreamingStats last_stats;
@@ -355,6 +358,11 @@ StreamingQuery& StreamingQuery::whereValue(const ValueFilter& filter) {
     return *this;
 }
 
+StreamingQuery& StreamingQuery::ipMode(data::IpMode mode) {
+    pImpl->ip_mode = mode;
+    return *this;
+}
+
 // Iteration
 StreamingQueryIterator StreamingQuery::begin() {
     return StreamingQueryIterator(this);
@@ -378,6 +386,7 @@ void StreamingQuery::processState(int state_index,
 
     // Process solid elements
     size_t nv3d = static_cast<size_t>(control.NV3D);
+    const data::SolidIpLayout ip_layout = data::SolidIpLayout::from(control);
     if (nv3d > 0 && !state_data.solid_data.empty()) {
         size_t num_solids = state_data.solid_data.size() / nv3d;
 
@@ -409,44 +418,42 @@ void StreamingQuery::processState(int state_index,
             point.state_index = state_index;
             point.time = current_time;
 
-            // Extract data if we have enough values
-            if (base + 6 < state_data.solid_data.size()) {
-                double sx = state_data.solid_data[base + 0];
-                double sy = state_data.solid_data[base + 1];
-                double sz = state_data.solid_data[base + 2];
-                double txy = state_data.solid_data[base + 3];
-                double tyz = state_data.solid_data[base + 4];
-                double tzx = state_data.solid_data[base + 5];
-                double eps = state_data.solid_data[base + 6];
+            // Extract data if we have enough values — 적분점 여덟 자리 덱은 ip_mode 로 요소 값 하나를 낸다
+            if (base + nv3d <= state_data.solid_data.size() && nv3d >= 7) {
+                const double* blk = state_data.solid_data.data() + base;
+                const data::IpMode mode = pImpl->ip_mode;
+                const auto val = [&](auto q) { return data::solidIpReduce(blk, ip_layout, mode, q); };
 
                 for (auto qty : pImpl->selected_quantities) {
                     switch (qty) {
                         case QuantityType::STRESS_X:
-                            point.values["x_stress"] = sx;
+                            point.values["x_stress"] = val([](const double* p) { return p[0]; });
                             break;
                         case QuantityType::STRESS_Y:
-                            point.values["y_stress"] = sy;
+                            point.values["y_stress"] = val([](const double* p) { return p[1]; });
                             break;
                         case QuantityType::STRESS_Z:
-                            point.values["z_stress"] = sz;
+                            point.values["z_stress"] = val([](const double* p) { return p[2]; });
                             break;
                         case QuantityType::STRESS_XY:
-                            point.values["xy_stress"] = txy;
+                            point.values["xy_stress"] = val([](const double* p) { return p[3]; });
                             break;
                         case QuantityType::STRESS_YZ:
-                            point.values["yz_stress"] = tyz;
+                            point.values["yz_stress"] = val([](const double* p) { return p[4]; });
                             break;
                         case QuantityType::STRESS_ZX:
-                            point.values["zx_stress"] = tzx;
+                            point.values["zx_stress"] = val([](const double* p) { return p[5]; });
                             break;
                         case QuantityType::STRESS_VON_MISES:
-                            point.values["von_mises"] = calculateVonMises(sx, sy, sz, txy, tyz, tzx);
+                            point.values["von_mises"] = val([](const double* p) {
+                                return calculateVonMises(p[0], p[1], p[2], p[3], p[4], p[5]);
+                            });
                             break;
                         case QuantityType::STRESS_PRESSURE:
-                            point.values["pressure"] = calculatePressure(sx, sy, sz);
+                            point.values["pressure"] = val([](const double* p) { return calculatePressure(p[0], p[1], p[2]); });
                             break;
                         case QuantityType::STRAIN_EFFECTIVE_PLASTIC:
-                            point.values["plastic_strain"] = eps;
+                            point.values["plastic_strain"] = val([](const double* p) { return p[6]; });
                             break;
                         default:
                             break;
