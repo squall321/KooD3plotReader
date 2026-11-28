@@ -448,6 +448,11 @@ void UnifiedAnalyzer::processSolidJobs(
     // 0 으로 실려 통계에서 제외했다. 사유 없이 요소 수가 줄면 사람이 알 길이 없다.
     {
         const auto& ero = sp_analyzer.erosionSummary();
+        if (ero.max_deleted_solids > 0) {
+            result.metadata.erosion_max_deleted_solids = ero.max_deleted_solids;
+            result.metadata.erosion_first_time = ero.first_time;
+            result.metadata.erosion_first_state = static_cast<int32_t>(ero.first_state);
+        }
         if (ero.max_deleted_solids > 0 && callback) {
             callback("  침식: 상태 " + std::to_string(ero.first_state + 1) +
                      " (t=" + std::to_string(ero.first_time) + ") 부터 solid 최대 " +

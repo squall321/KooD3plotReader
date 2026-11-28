@@ -106,3 +106,27 @@ def test_reason_not_doubled_and_zero_peaks_are_not_events():
     assert all(e["part_id"] != 1 for e in build(res)["events"])     # 피크 0 은 사건이 아니다
     res.parts[3].part_name = ""
     assert "— 파트 3 (" in render_md(build(res)) or "— 파트 3\n" in render_md(build(res))
+
+
+def test_erosion_and_solver_quality_codes(monkeypatch, tmp_path):
+    """P2 — 분석기 머리의 침식 요약은 Q-ERODED, glstat 해석 품질(impact solver_quality 게이트)이 WARN · FAIL 이면 Q-SOLVER."""
+    res = _result()
+    res.d3plot_result.metadata["erosion"] = {"max_deleted_solids": 35030, "first_time": 0.000123, "first_state": 41}
+    glstat = tmp_path / "glstat"
+    glstat.write_text("", encoding="utf-8")
+    res.sim_info.glstat = glstat
+    import sys
+    import types
+    pkg, sq = types.ModuleType("koo_impact_report"), types.ModuleType("koo_impact_report.solver_quality")
+    sq.audit_run = lambda p: {"available": True, "pass_fail": "FAIL", "n_cycles": 10,
+                              "summary": {"hg_fraction_pct": 25.0}, "flags": ["HG_frac FAIL (25.0%)"]}
+    pkg.solver_quality = sq
+    monkeypatch.setitem(sys.modules, "koo_impact_report", pkg)
+    monkeypatch.setitem(sys.modules, "koo_impact_report.solver_quality", sq)
+    b = build(res)
+    codes = {q["code"]: q["message"] for q in b["quality"]}
+    assert "Q-ERODED" in codes and "35030" in codes["Q-ERODED"] and "상태 42" in codes["Q-ERODED"]
+    assert "Q-SOLVER" in codes and "FAIL" in codes["Q-SOLVER"] and "HG_frac" in codes["Q-SOLVER"]
+    assert b["run"]["solver_quality"]["pass_fail"] == "FAIL" and b["run"]["erosion"]["max_deleted_solids"] == 35030
+    md = render_md(b)
+    assert "Q-ERODED" in md and "Q-SOLVER" in md and "해석 품질 FAIL" in md

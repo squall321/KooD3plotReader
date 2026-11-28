@@ -227,6 +227,12 @@ struct AnalysisMetadata {
     /// 산출물 자체에 실려 있어야 한다.
     std::vector<std::string> config_issues;
 
+    /// 침식(요소 삭제) 요약 — 한 상태에서 지운 솔리드의 최대 수 · 첫 삭제 시각 · 상태(0부터). 침식이 없으면 0 이고 JSON 에 키가 안 생긴다.
+    /// 지운 요소는 파트 · 겉면 통계에서 빠지고, 운동 지표는 떨어져 나간 절점을 뺀다 — 산출물만 보는 소비처(AI 브리프)가 그 사실을 알게 싣는다.
+    size_t erosion_max_deleted_solids = 0;
+    double erosion_first_time = 0.0;
+    int32_t erosion_first_state = -1;
+
     /**
      * @brief Set analysis date to current time
      */
@@ -325,6 +331,11 @@ struct AnalysisResult {
                 oss << "\"" << escapeJSON(metadata.config_issues[i]) << "\"";
             }
             oss << "]";
+        }
+        if (metadata.erosion_max_deleted_solids > 0) {
+            oss << "," << nl << indent << indent << "\"erosion\": {\"max_deleted_solids\": " << metadata.erosion_max_deleted_solids
+                << ", \"first_time\": " << jnum(metadata.erosion_first_time)
+                << ", \"first_state\": " << metadata.erosion_first_state << "}";
         }
         oss << nl;
         oss << indent << "}," << nl;

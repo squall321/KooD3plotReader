@@ -6,8 +6,9 @@
   - 결정적으로 만든다 — 규칙과 틀로. LLM 이 요약을 쓰지 않는다(브리프의 소비자다).
   - 없는 값은 None 과 품질 코드 · 사유로 비운다. 0 으로 채우지 않는다.
   - 키 · 코드는 영어, 서술은 한국어. 마크다운은 MD_LIMIT 바이트를 넘지 않는다(파트가 많으면 응력 순 상위만 표에).
-품질 코드(P2 의 씨앗) — Q-UNMEASURED(값이 없다 · 사유), Q-UNIT(단위계 미검출), Q-TERM(종료가 정상이 아니거나 모른다),
-Q-NO-LIMIT(한계 응력이 없어 안전율을 내지 않았다).
+품질 코드 — Q-UNMEASURED(값이 없다 · 사유), Q-UNIT(단위계 미검출), Q-TERM(종료가 정상이 아니거나 모른다),
+Q-NO-LIMIT(한계 응력이 없어 안전율을 내지 않았다), Q-ERODED(침식 — 분석기 머리의 erosion), Q-SOLVER(glstat 해석 품질 WARN · FAIL).
+표는 docs/ai_readable_results_2026-11/quality-codes.md.
 """
 from __future__ import annotations
 
@@ -83,6 +84,22 @@ def build(result, output_dir: Path | None = None) -> dict:
     if term != "normal":
         quality.append({"code": "Q-TERM", "part_id": None,
                         "message": "해석이 비정상 종료했다" if term == "error" else "종료 상태를 판단하지 못했다(glstat · d3hsp 없음)"})
+    ero = meta.get("erosion") or {}
+    if ero.get("max_deleted_solids"):
+        quality.append({"code": "Q-ERODED", "part_id": None,
+                        "message": f"침식 — 솔리드가 상태 {int(ero.get('first_state', -1)) + 1} (t = {_fmt(ero.get('first_time'))})부터 지워졌다"
+                                   f"(한 상태 최대 {ero['max_deleted_solids']}개). 지운 요소는 응력 · 변형률 통계에서, 떨어져 나간 절점은 운동 지표에서 뺐다"})
+    # 해석 품질 — glstat 에너지 균형(impact solver_quality 게이트: 총에너지 표류 · 모래시계 · 미끄럼 에너지). 없으면 묻지 않는다
+    solver = None
+    if getattr(sim, "glstat", None):
+        try:
+            from koo_impact_report.solver_quality import audit_run
+            solver = audit_run(sim.glstat)
+        except Exception:  # noqa: BLE001 — 검출기가 없거나 glstat 을 못 읽으면 판정 없이 둔다
+            solver = None
+    if solver and solver.get("available") and solver.get("pass_fail") in ("WARN", "FAIL"):
+        quality.append({"code": "Q-SOLVER", "part_id": None,
+                        "message": f"해석 품질 {solver['pass_fail']} — " + ", ".join(solver.get("flags") or [])})
 
     parts = []
     ordered = sorted(result.parts.values(),
@@ -164,7 +181,10 @@ def build(result, output_dir: Path | None = None) -> dict:
                 "scenario": "single_run", "num_states": meta.get("num_states", dr.num_states if dr else None),
                 "t_end": meta.get("end_time", dr.t_end if dr else None),
                 "termination": term, "termination_source": getattr(sim, "termination_source", "unknown"),
-                "analyzer_commit": meta.get("tool_commit", ""), "units": units},
+                "analyzer_commit": meta.get("tool_commit", ""), "units": units,
+                "erosion": ero or None,
+                "solver_quality": ({k: solver.get(k) for k in ("pass_fail", "flags", "summary")}
+                                   if solver and solver.get("available") else None)},
         "key": key,
         "parts": parts,
         "events": events,

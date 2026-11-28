@@ -10,8 +10,8 @@
 - [x] 실덱 넷(Test_006 · ElasticBeam · DynaAnalysis · erode7) 생성 · 대조 — 437곳 어긋남 0, md 2.7~5.4 KB
 
 ## P2. 품질 장부
-- [ ] 품질 코드 표(이름 · 뜻 · 내는 곳) — 흩어진 사유 문자열 목록부터
-- [ ] deep 해석 품질 배지(impact solver_quality 재사용) · 침식 통계
+- [x] 품질 코드 표 `quality-codes.md`(Q-UNMEASURED · Q-UNIT · Q-TERM · Q-NO-LIMIT · Q-ERODED · Q-SOLVER) — Q-NAN · Q-TRUNC 는 다음
+- [x] deep 해석 품질(impact solver_quality → Q-SOLVER) · 침식 통계(분석기 `metadata.erosion` → Q-ERODED)
 
 ## P3. 사건 · 시계열
 - [ ] 사건 목록(첫 접촉 · 피크 · 침식 · 에너지 이상) · 피크 보존 솎기

@@ -1,0 +1,16 @@
+# 품질 코드 표 — AI 브리프 · (앞으로) 온톨로지 · HTML 이 같은 이름을 쓴다
+
+수치마다 「믿을 수 있는 정도」 를 붙이는 표준 코드다(계획 P2). 브리프(`report.brief.json` 의 `quality`)가 먼저 쓰고,
+온톨로지 꾸러미 · HTML 은 이 표의 이름을 따른다. 코드는 영어, 문장은 한국어. 새 코드는 이 표에 먼저 올린다.
+
+| 코드 | 뜻 | 붙는 곳(part_id) | 내는 곳 · 근거 |
+|---|---|---|---|
+| `Q-UNMEASURED` | 그 값이 없다 — 0 이 아니다. 사유를 함께 싣는다 | 파트 | deep `PartSummary` 의 None(응력 이력 없음 · 소성 변형률 이력 없음 · 절점 최대 변위 없음)과 `peak_stress_reason` · `peak_disp_reason` |
+| `Q-UNIT` | 단위계를 판정하지 못했다 — 값은 덱 단위 그대로 | 런 | 그림 꾸러미의 단위 검출(koo_impact_report 밀도 · 끝 시각) 실패, 응력 단위 라벨이 `deck_units` |
+| `Q-TERM` | 해석이 비정상 종료했거나 종료 상태를 모른다 | 런 | `SimInfo.normal_termination`(glstat · d3hsp) False · None |
+| `Q-NO-LIMIT` | 한계 응력이 없어 안전율을 내지 않았다 | 런 | 모든 파트의 `safety_factor` 가 None(재료 카드 항복 없음 · `--yield-stress` 없음) |
+| `Q-ERODED` | 침식 — 지운 요소는 응력 · 변형률 통계에서, 떨어져 나간 절점은 운동 지표에서 뺐다 | 런 | 분석기 `analysis_result.json` 머리 `metadata.erosion`(한 상태 최대 삭제 수 · 첫 삭제 시각 · 상태) |
+| `Q-SOLVER` | 해석 품질 경고 · 실패 — 에너지 균형이 산업 기준을 넘었다 | 런 | glstat → `koo_impact_report.solver_quality.audit_run`(총에너지 표류 2 · 5 %, 모래시계 10 · 20 %, 미끄럼 에너지 5 · 10 %) WARN · FAIL |
+
+**앞으로 넣을 것(P2 남은 일)** — `Q-NAN`(비정상 값 — 해석이 산 요소에서 발산한 값, 예: erode7 산 요소 절점 속도 7.6e11 mm/s),
+`Q-TRUNC`(잘린 시계열 — `peak_element_reason`), 단위 검출 근거(밀도 · 끝 시각)를 Q-UNIT 문장에.

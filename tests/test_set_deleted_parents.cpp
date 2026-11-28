@@ -247,6 +247,12 @@ int main() {
         checkSeries(field(res.set_report_results[3], "disp_mag"), {0, 1, 2}, {0.0, 0.5, 1.0}, " [shared_nodes 변위]");
     }
 
+    // 침식 요약이 산출물 머리(metadata)에 실린다 — 상태 2 에서 첫 삭제, 한 상태 최대 2개(상태 3)
+    expect(res.metadata.erosion_max_deleted_solids == 2, "침식 요약 — 최대 삭제 2 (" + std::to_string(res.metadata.erosion_max_deleted_solids) + ")");
+    expect(res.metadata.erosion_first_state == 2, "침식 요약 — 첫 삭제 상태 2");
+    expectNear(res.metadata.erosion_first_time, kDt * 2, "침식 요약 — 첫 삭제 시각");
+    expect(res.toJSON().find("\"erosion\": {\"max_deleted_solids\": 2") != std::string::npos, "침식 요약이 JSON 머리에 있다");
+
     fs::remove_all(dir);
     if (g_failed == 0) std::printf("  [OK]   검사 %d개\n", g_checks);
     else std::printf("  [FAIL] %d건(검사 %d개)\n", g_failed, g_checks);
