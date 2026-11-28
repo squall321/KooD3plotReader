@@ -1,13 +1,13 @@
 # AI 가 이해하는 결과 — 체크리스트
 
 ## 0. 정하기
-- [ ] 브리프 언어 · 서술 생성 방식 · MCP 노출 범위 · 평가 LLM · DynaForge 계약 포함 여부(plan §5)
+- [x] 브리프 언어 · 서술 생성 방식 · MCP 노출 범위 — 권장안(사용자 「ㄱㄱ」 11-28). 평가 LLM · DynaForge 계약은 P6 · P7 때
 
 ## P1. 런 브리프(deep)
-- [ ] 브리프 스키마 초안(`brief.json` 판 1 — 무엇 · 핵심 결과 · 사건 · 품질 · 그림 · 원천) · 키 = 온톨로지 키
-- [ ] 시험 먼저 — 원장 대조(수치 · 단위 · 시각 · 요소), 없는 값은 사유 코드, md 크기 상한
-- [ ] 생성기(리포트가 읽은 결과로 — 원장 재읽기 없음) · `.md` 결정적 틀
-- [ ] 실덱 넷(Test_006 · ElasticBeam · DynaAnalysis · erode7) 생성 · 대조
+- [x] 브리프 스키마 `koo.brief` 판 1 — run · key · parts · events · quality · figures · definitions · source
+- [x] 시험 먼저 — `tests/test_brief.py` 6개
+- [x] 생성기 `koo_deep_report/brief.py` · deep 단일 · 배치에 연결
+- [x] 실덱 넷(Test_006 · ElasticBeam · DynaAnalysis · erode7) 생성 · 대조 — 437곳 어긋남 0, md 2.7~5.4 KB
 
 ## P2. 품질 장부
 - [ ] 품질 코드 표(이름 · 뜻 · 내는 곳) — 흩어진 사유 문자열 목록부터

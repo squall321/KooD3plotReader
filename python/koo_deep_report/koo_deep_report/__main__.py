@@ -1259,6 +1259,12 @@ def run_single(args: argparse.Namespace) -> None:
         print(f"[koo_deep_report] 온톨로지 꾸러미 저장: {write_for_result(result, output_dir)}")
     except Exception as _e:  # noqa: BLE001
         print(f"[koo_deep_report] ontology skip: {type(_e).__name__}: {_e}")
+    # 6c. AI 브리프 — 원장 값 · 단위 · 정의 · 품질 표지를 몇 KB 로(HTML · 꾸러미 뒤 — 출처 sha256). 실패해도 리포트는 그대로
+    try:
+        from .brief import write_for_result as write_brief
+        print(f"[koo_deep_report] AI 브리프 저장: {write_brief(result, output_dir)[1]}")
+    except Exception as _e:  # noqa: BLE001
+        print(f"[koo_deep_report] brief skip: {type(_e).__name__}: {_e}")
     print(f"[koo_deep_report] 완료: {html_path}")
 
     _print_summary(result)
@@ -1619,6 +1625,11 @@ def _run_one(sim_info, output_dir: Path, args: argparse.Namespace,
         write_for_result(result, output_dir)
     except Exception as _e:  # noqa: BLE001 — 배치 무회귀
         print(f"[koo_deep_report] ontology skip ({output_dir.name}): {type(_e).__name__}: {_e}")
+    try:
+        from .brief import write_for_result as write_brief
+        write_brief(result, output_dir)
+    except Exception as _e:  # noqa: BLE001
+        print(f"[koo_deep_report] brief skip ({output_dir.name}): {type(_e).__name__}: {_e}")
 
 
 def _aggregate(

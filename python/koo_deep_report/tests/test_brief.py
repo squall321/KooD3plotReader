@@ -1,0 +1,108 @@
+# deep 런 하나의 AI 브리프(report.brief.json · report.brief.md)가 원장 값 · 단위 · 품질 표지를 그대로 담는지 보는 시험
+"""AI 가 결과 파일을 다 읽지 않고도 정확한 수치와 그 뜻 · 단위 · 믿을 수 있는 정도를 알게 하는 브리프(계획
+docs/ai_readable_results_2026-11/plan.md P1). 규칙:
+  - 값은 리포트(SingleResult)와 같다 — 브리프만 고쳐 값을 바꾸지 않는다.
+  - 없는 값은 None + 품질 코드(Q-UNMEASURED)와 사유 — 0 으로 채우지 않는다.
+  - 단위계를 모르면 Q-UNIT, 종료가 정상이 아니거나 모르면 Q-TERM.
+  - 마크다운은 결정적 틀이고 8 KB 를 넘지 않는다(파트가 많으면 응력 순 상위만 표에).
+"""
+import json
+from pathlib import Path
+
+from koo_deep_report.__main__ import _aggregate
+from koo_deep_report.brief import MD_LIMIT, build, render_md, write_for_result
+from koo_deep_report.core.d3plot_reader import _parse_series
+from koo_deep_report.report.models import D3plotResult, MotionData, SimInfo
+
+
+def _series(pid, quantity, hi, unit="MPa", t_peak=1.0, elem=7):
+    return _parse_series({
+        "part_id": pid, "quantity": quantity, "unit": unit, "num_points": 2,
+        "global_max": hi, "global_min": 0.0, "time_of_max": t_peak,
+        "data": [{"time": 0.0, "max": 0.0, "min": 0.0, "avg": 0.0, "max_element_id": 1},
+                 {"time": t_peak, "max": hi, "min": 0.0, "avg": hi / 2, "max_element_id": elem}],
+    })
+
+
+def _result(n_parts=3, unit="MPa", termination=True):
+    stress = [_series(p, "von_mises", 100.0 * p, unit, t_peak=0.5 + p, elem=10 + p) for p in range(1, n_parts + 1) if p != 2]
+    strain = [_series(p, "eff_plastic_strain", 0.01 * p, "") for p in range(1, n_parts + 1) if p != 2]
+    motion = {p: MotionData(p, part_name=f"P{p}", t=[0.0, 1.0], max_disp_mag=[0.0, 0.1 * p], acc_mag=[0.0, 5.0 * p])
+              for p in range(1, n_parts + 1)}
+    dr = D3plotResult(metadata={"num_states": 2, "end_time": 1.0, "analyzed_parts": list(range(1, n_parts + 1)),
+                                "tool_commit": "abc1234"},
+                      stress=stress, strain=strain, acceleration=[], motion=motion, output_dir=Path("/tmp"))
+    si = SimInfo(path=Path("/tmp/case"), d3plot=Path("/tmp/case/d3plot"), tier=1,
+                 normal_termination=termination, termination_source="glstat" if termination is not None else "unknown")
+    res = _aggregate(si, dr, None, 250.0, "case")
+    res.figures = {"figures": [{"id": "overview_peak", "files": {"png": "overview_peak.png"}, "time": 1.5, "value": 300.0,
+                                "caption": "전체 기기 — 가장 큰 von Mises 순간(파트 3, t = 1.5)."}]}
+    return res
+
+
+def test_values_equal_the_report():
+    res = _result()
+    b = build(res)
+    assert b["format"] == "koo.brief" and b["format_version"] == 1
+    parts = {p["part_id"]: p for p in b["parts"]}
+    vm3 = parts[3]["peak"]["von_mises"]
+    assert vm3["value"] == res.parts[3].peak_stress == 300.0 and vm3["unit"] == "MPa"
+    assert vm3["time"] == res.parts[3].time_of_peak_stress and vm3["element_id"] == res.parts[3].peak_element_id
+    assert parts[3]["peak"]["plastic_strain"]["value"] == res.parts[3].peak_strain
+    assert parts[3]["peak"]["displacement"]["value"] == res.parts[3].peak_disp_mag
+    assert parts[3]["limits"]["safety_factor"] == res.parts[3].safety_factor
+    assert b["key"]["max_von_mises"]["part_id"] == 3 and b["key"]["min_safety_factor"]["part_id"] == 3
+    assert b["run"]["analyzer_commit"] == "abc1234" and b["run"]["termination"] == "normal"
+
+
+def test_absent_values_carry_reason_codes_not_zero():
+    b = build(_result())
+    p2 = next(p for p in b["parts"] if p["part_id"] == 2)
+    assert p2["peak"]["von_mises"]["value"] is None and p2["peak"]["plastic_strain"]["value"] is None
+    codes = [q for q in b["quality"] if q["part_id"] == 2]
+    assert any(q["code"] == "Q-UNMEASURED" and "응력" in q["message"] for q in codes), codes
+
+
+def test_unknown_units_and_termination_are_flagged():
+    b = build(_result(unit="deck_units", termination=None))
+    codes = {q["code"] for q in b["quality"]}
+    assert "Q-UNIT" in codes and "Q-TERM" in codes
+    assert b["run"]["units"]["stress"] == "덱 단위"
+    md = render_md(b)
+    assert "Q-UNIT" in md and "Q-TERM" in md
+
+
+def test_markdown_is_deterministic_small_and_honest():
+    b = build(_result())
+    md = render_md(b)
+    assert md == render_md(build(_result()))
+    assert md.startswith("# 해석 브리프") and "최대 von Mises" in md and "300 MPa" in md
+    assert "None" not in md and "nan" not in md.lower()
+    big = render_md(build(_result(n_parts=200)))
+    assert len(big.encode("utf-8")) <= MD_LIMIT, len(big.encode("utf-8"))
+    assert "상위" in big                       # 표는 응력 순 상위만 — 나머지는 브리프 JSON 에 있다고 말한다
+
+
+def test_written_beside_the_report(tmp_path):
+    res = _result()
+    (tmp_path / "report.html").write_text("<html></html>", encoding="utf-8")
+    (tmp_path / "result.json").write_text("{}", encoding="utf-8")
+    jp, mp = write_for_result(res, tmp_path)
+    assert jp == tmp_path / "report.brief.json" and mp == tmp_path / "report.brief.md"
+    b = json.loads(jp.read_text(encoding="utf-8"))
+    assert b["source"]["html"]["file"] == "report.html" and len(b["source"]["html"]["sha256"]) == 64
+    assert b["source"]["result"]["file"] == "result.json"
+    assert mp.read_text(encoding="utf-8") == render_md(b)
+    assert b["figures"][0]["file"] == "figures/overview_peak.png"
+
+
+def test_reason_not_doubled_and_zero_peaks_are_not_events():
+    res = _result()
+    res.parts[2].peak_stress_reason = "응력 이력 없음 — 적분점 응력이 없는 빔"
+    b = build(res)
+    msgs = [q["message"] for q in b["quality"] if q["part_id"] == 2 and "응력" in q["message"]]
+    assert msgs and all(m.count("응력 이력 없음") == 1 for m in msgs), msgs
+    res.parts[1].peak_stress = 0.0
+    assert all(e["part_id"] != 1 for e in build(res)["events"])     # 피크 0 은 사건이 아니다
+    res.parts[3].part_name = ""
+    assert "— 파트 3 (" in render_md(build(res)) or "— 파트 3\n" in render_md(build(res))
