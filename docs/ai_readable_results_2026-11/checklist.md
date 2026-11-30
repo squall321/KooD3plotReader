@@ -10,11 +10,15 @@
 - [x] 실덱 넷(Test_006 · ElasticBeam · DynaAnalysis · erode7) 생성 · 대조 — 437곳 어긋남 0, md 2.7~5.4 KB
 
 ## P2. 품질 장부
-- [x] 품질 코드 표 `quality-codes.md`(Q-UNMEASURED · Q-UNIT · Q-TERM · Q-NO-LIMIT · Q-ERODED · Q-SOLVER) — Q-NAN · Q-TRUNC 는 다음
+- [x] 품질 코드 표 `quality-codes.md`(Q-UNMEASURED · Q-UNIT · Q-TERM · Q-NO-LIMIT · Q-ERODED · Q-SOLVER) — Q-NAN 은 다음
+- [x] Q-TRUNC — 피크 값은 있는데 요소 번호가 없을 때 사유(잘린 시계열 = 옛 analysis_result.json, 그 밖 Q-UNMEASURED) · 261b7df
 - [x] deep 해석 품질(impact solver_quality → Q-SOLVER) · 침식 통계(분석기 `metadata.erosion` → Q-ERODED)
 
 ## P3. 사건 · 시계열
-- [ ] 사건 목록(첫 접촉 · 피크 · 침식 · 에너지 이상) · 피크 보존 솎기
+- [x] 사건 첫 묶음 — 첫 접촉 맞물림(first_engage) · 접촉력 최대 · 침식 시작, 묶음 접촉(TIED · SPOTWELD) 제외, 정의는 사건 있을 때만 · 261b7df
+- [x] 접촉 계측 interfaces[].keyword(8f2c7e6) · 길에 본 결함 binout 범례 이름 밀림(dc0ee05)
+- [x] 실덱 대조 — Test_Impact_A 두 런(힘 없음 · 있음), 키워드 27개 · 사건을 독립 계산과 대조 어긋남 0(`.work/defect_sweep/brief/imp_contact.py`)
+- [ ] 에너지 이상 사건(glstat — 총에너지 표류가 넘는 첫 시각) · 피크 보존 솎기
 
 ## P4. 캠페인 브리프
 - [ ] sphere · impact · federate 캠페인 한 장 · 런 키로 내려가기

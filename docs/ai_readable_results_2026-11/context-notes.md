@@ -37,3 +37,20 @@
 - **품질 코드 표** `quality-codes.md` — 앞으로 온톨로지 · HTML 도 이 이름을 쓴다. 남은 것 Q-NAN(산 요소의 발산 값) · Q-TRUNC(잘린 시계열).
 - v57 판정 꾸러미(`/data/koopark/Post_v57`)에 erode7 머리 erosion 키(허용 · 확인)와 브리프 대조 절(8b · 5)을 넣었다.
 - 시험 — C++ 36 · 9, deep 288 통과.
+
+## 2026-11-30 P3 사건 첫 묶음 · Q-TRUNC
+
+- **사건 이름은 계측이 잰 것대로** — contact_metrics 의 `engage_t0` 은 「힘이 0 을 처음 넘은 시각」이 아니라 「그 인터페이스 피크의 1 %(`_ENGAGE_REL`)를 처음 넘은 시각」이다.
+  그래서 사건 종류는 `first_engage`(첫 접촉 맞물림), 정의에 그 규칙을 적는다(`first_contact` 로 지으면 AI 가 정의를 안 읽고 오해한다). 정의 문구는 상수에서 만든다.
+- **묶음 접촉 제외** — 충격 덱(Test_Impact_A)은 rcforc 27개 중 25개가 `*CONTACT_TIED_…` 이고 전부 첫 출력(t = 5e-6)부터 맞물린다.
+  넣으면 「첫 접촉」이 늘 해석 시작이 되고 접촉력 최대도 묶음 내부력이 된다. 카드 키워드에 TIED · SPOTWELD 가 들어간 인터페이스는 접촉 사건에서 뺀다.
+  키워드는 contact_map 이 이미 읽고 있었다 — contact_metrics.json `interfaces[].keyword` 로 싣기만 했다(8f2c7e6). 키워드를 못 읽으면 빈 문자열 → 빼지 않는다.
+- **길에 본 결함(dc0ee05)** — binout 범례는 legend_ids 순서의 80자 칸인데, rcforc 는 힘을 쓰지 않는 단일면 접촉(171, `singlesided`)의 이름도 범례에 남긴다.
+  읽기 코드가 범례를 rcforc 번호 개수(27)로 나눠 82자씩 잘라 172 에 「Body Interaction」, 173 에 「Contact_172」 가 붙었다. legend_ids 로 짝짓게 고쳤다(sleout · matsum 같은 꼴).
+  sphere 도 이 읽기를 쓴다(a9 에 알릴 것).
+- **사건 정의는 그 사건이 있을 때만** — 접촉 · 침식이 없는 런에서 세 줄을 늘 찍으면 8 KB 를 쓴다.
+- **Q-TRUNC** — 분석기는 63577f5 부터 시계열을 자르지 않으니 옛 analysis_result.json 을 다시 읽을 때만 나온다. 피크 값 · 시각은 C++ 가 전 상태로 낸 global_max · time_of_max 라 그대로 맞고
+  요소 번호만 없다 — 그 사실을 문장에 적는다. 다른 사유로 요소 번호가 없으면 Q-UNMEASURED.
+- **실덱 대조** — Run_…070054(미끄럼 접촉 172 · 173 힘 0 — 원 binout 열도 0, 충격은 단일면 171 이 받아 rcforc 가 없다 → 접촉 사건 없음이 맞다),
+  Run_…075531(173 이 t = 5e-6 맞물림 · t = 4.0e-5 최대 2088) — 인터페이스 키워드 27개를 .k 독립 파싱과, 사건을 계측 JSON 독립 계산과 대조해 어긋남 0.
+- 시험 — deep 295, sphere · impact 관련 29 통과.
