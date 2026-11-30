@@ -346,7 +346,19 @@ def assess_energy_balance(ts: GlstatTimeSeries) -> EnergyBalanceVerdict:
 
 def audit_run(glstat_path: str | Path) -> dict:
     """Parse glstat + assess in one call. Returns serializable dict."""
-    ts = parse_glstat(glstat_path)
+    return _audit(parse_glstat(glstat_path))
+
+
+def audit_cycles(cycles: list[dict[str, float]]) -> dict:
+    """이미 읽은 주기 목록(키는 _TS_KEYS — binout 의 glstat 등)으로 audit_run 과 같은 판정 dict."""
+    cycles = [dict(c) for c in cycles]
+    ts = GlstatTimeSeries(cycles=cycles, summary=_summary(cycles), n_cycles=len(cycles),
+                          t_start=cycles[0].get("t", 0.0) if cycles else 0.0,
+                          t_end=cycles[-1].get("t", 0.0) if cycles else 0.0)
+    return _audit(ts)
+
+
+def _audit(ts: GlstatTimeSeries) -> dict:
     if ts.empty:
         return {
             "available": False,

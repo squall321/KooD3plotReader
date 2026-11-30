@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from koo_impact_report.solver_quality import audit_run, parse_glstat
+from koo_impact_report.solver_quality import audit_cycles, audit_run, parse_glstat
 
 
 def _glstat_text(cycles: list[dict[str, float]]) -> str:
@@ -134,3 +134,19 @@ def test_fixture_format_parses(tmp_path: Path) -> None:
     ts = parse_glstat(_write(tmp_path, cycles))
     assert ts.n_cycles == 2
     assert math.isclose(ts.cycles[1]["ke"], 0.9, rel_tol=1e-6)
+
+
+def test_audit_cycles_matches_audit_run(tmp_path: Path) -> None:
+    """이미 읽은 주기 목록(binout 의 glstat 등)도 같은 게이트로 — ASCII 를 거친 audit_run 과 같은 판정 · 요약."""
+    ke0 = 1.0e5
+    cycles = [
+        _cycle(0.0,    ke0,       1.0e3,  1.0e2, 0.0,   ke0),
+        _cycle(5.0e-4, ke0 * 0.6, 4.0e4,  1.0e4, 5.0e2, ke0 * 0.99),
+        _cycle(1.0e-3, ke0 * 0.4, 3.5e4,  9.0e3, 8.0e2, ke0 * 0.985),
+    ]
+    a, b = audit_run(_write(tmp_path, cycles)), audit_cycles(cycles)
+    assert (b["available"], b["pass_fail"], b["flags"], b["summary"], b["n_cycles"]) == \
+        (a["available"], a["pass_fail"], a["flags"], a["summary"], a["n_cycles"])
+    assert b["t_start"] == 0.0 and b["t_end"] == 1.0e-3
+    assert audit_cycles([])["available"] is False
+
