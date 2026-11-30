@@ -145,7 +145,7 @@ def _parse_matsum(b) -> MatSumData | None:
         ke = b.read("matsum", "kinetic_energy")
 
         part_ids = [int(x) for x in ids]
-        part_names = _parse_legend(legend, len(part_ids))
+        part_names = _legend_names(b, "matsum", legend, part_ids)
 
         def _opt2d(var):
             a = _read_opt(b, "matsum", var)
@@ -219,7 +219,7 @@ def _parse_rcforc(b) -> list[RcforcInterface]:
         t_list = t.tolist()
         n_entries = len(ids)
         unique_ids = sorted(set(int(x) for x in ids))
-        names = _parse_legend(legend, len(unique_ids))
+        names = _legend_names(b, "rcforc", legend, unique_ids)
         name_map = dict(zip(unique_ids, names))
 
         interfaces: list[RcforcInterface] = []
@@ -229,7 +229,7 @@ def _parse_rcforc(b) -> list[RcforcInterface]:
             col = xf[:, i] if xf.ndim > 1 else xf
             iface = RcforcInterface(
                 interface_id=iid,
-                name=name_map.get(iid, f"Interface_{iid}"),
+                name=name_map.get(iid) or f"Interface_{iid}",
                 side=s,
                 t=t_list,
                 fx=(xf[:, i].tolist() if xf.ndim > 1 else xf.tolist()),
@@ -253,13 +253,13 @@ def _parse_sleout(b) -> list[SleoutInterface]:
 
         t_list = t.tolist()
         n = len(ids)
-        names = _parse_legend(legend, n)
+        names = _legend_names(b, "sleout", legend, [int(x) for x in ids])
 
         interfaces: list[SleoutInterface] = []
         for i in range(n):
             interfaces.append(SleoutInterface(
                 interface_id=int(ids[i]),
-                name=names[i] if i < len(names) else f"Interface_{ids[i]}",
+                name=(names[i] if i < len(names) else "") or f"Interface_{ids[i]}",
                 t=t_list,
                 total_energy=(te[:, i].tolist() if te.ndim > 1 else te.tolist()),
                 friction_energy=(fe[:, i].tolist() if fe.ndim > 1 else fe.tolist()),
@@ -267,6 +267,17 @@ def _parse_sleout(b) -> list[SleoutInterface]:
         return interfaces
     except Exception:
         return []
+
+
+def _legend_names(b, branch: str, legend, ids: list[int]) -> list[str]:
+    """ids 순서대로 범례 이름. 범례는 legend_ids 순서의 이름이다 — rcforc 는 힘을 쓰지 않는 단일면 접촉의 이름도
+    범례에 남겨 ids 개수로 나누면 칸이 밀린다(Test_Impact_A: legend_ids 28 · rcforc 27). legend_ids 가 없으면 ids 개수로 나눈다."""
+    lids = _read_opt(b, branch, "legend_ids")
+    if legend is not None and lids is not None and len(lids):
+        lids = [int(x) for x in lids]
+        by_id = dict(zip(lids, _parse_legend(legend, len(lids))))
+        return [by_id.get(i, "") for i in ids]
+    return _parse_legend(legend, len(ids))
 
 
 def _parse_legend(legend, n: int) -> list[str]:
