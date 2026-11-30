@@ -214,9 +214,15 @@ def _summary(cycles: list[dict[str, float]]) -> dict[str, float]:
             and math.isfinite(ke_final)):
         diss_pct = max(0.0, 100.0 * (ke0 - ke_final) / ke0)
 
+    # te_significant: TE 표류 게이트가 의미를 갖는가. 정지에서 시작한 런(성형 · 준정적)은 초기 TE ≈ 0 이고
+    # 에너지는 외부 일로 들어온다 — TE0 로 나누면 0 나누기라 거짓 FAIL(shield_can 실측 1.5e18 %).
+    te_peak_abs = _max_abs("te")
+    te_significant = (math.isfinite(te0) and te0 > 0
+                      and te0 >= TE0_SIGNIFICANCE_FLOOR_FRAC * te_peak_abs)
+
     # Conservation ratio drift: TE_final / TE_initial 의 절대 편차.
     te_drift_pct = math.nan
-    if math.isfinite(te0) and te0 > 0 and math.isfinite(te_final):
+    if te_significant and math.isfinite(te_final):
         te_drift_pct = abs(te_final - te0) / te0 * 100.0
 
     # Hourglass fraction of internal energy (정보성 — 게이트 적용 여부는
@@ -239,6 +245,7 @@ def _summary(cycles: list[dict[str, float]]) -> dict[str, float]:
         "hg_peak":          hg_peak,
         "sl_peak_abs":      sl_peak_abs,
         "ie_significant":   ie_significant,
+        "te_significant":   te_significant,
         "impact_visible":   impact_visible,
         "diss_pct":         round(diss_pct, 2) if math.isfinite(diss_pct) else None,
         "te_drift_pct":     round(te_drift_pct, 4) if math.isfinite(te_drift_pct) else None,
@@ -279,6 +286,10 @@ SL_FRAC_FAIL  = 10.0
 # skip 은 항상 informational flag 로 표면화되며 절대 무음이 아니다.
 IE_SIGNIFICANCE_FLOOR_FRAC = 1e-3   # ie_peak >= 0.1% × KE0 일 때만 HG 게이트
 
+# TE 표류 게이트 significance floor: 초기 TE 가 전 구간 |TE| 최대의 이 비율 미만이면(정지에서 시작한 런)
+# TE_final/TE0 는 0 나누기라 게이트를 건너뛴다. HG 와 같은 규칙 — skip 은 informational flag 로 표면화.
+TE0_SIGNIFICANCE_FLOOR_FRAC = 1e-3
+
 # KE 평탄 판정: glstat 윈도우 내 KE 변화폭이 초기 KE 의 이 비율 미만이면
 # "impact 가 이 윈도우에 안 보임" — dissipation 통계 무의미(diss_pct=None).
 KE_FLAT_TOL_FRAC = 5e-3             # 0.5%
@@ -314,6 +325,9 @@ def assess_energy_balance(ts: GlstatTimeSeries) -> EnergyBalanceVerdict:
         hg_result = None
         if s.get("hg_fraction_pct") is not None:
             flags.append("HG_gate_skipped(ie_peak<0.1%KE0)")
+
+    if not s.get("te_significant"):
+        flags.append("TE_gate_skipped(te0<0.1%TE_peak)")
 
     # impact 자체가 glstat 윈도우에 안 보이면 명시 플래그 (verdict 미영향 —
     # TE-drift/SL 게이트는 여전히 유효). dissipation 통계에서는 제외됨.

@@ -150,3 +150,25 @@ def test_audit_cycles_matches_audit_run(tmp_path: Path) -> None:
     assert b["t_start"] == 0.0 and b["t_end"] == 1.0e-3
     assert audit_cycles([])["available"] is False
 
+
+def test_run_from_rest_skips_te_drift_gate() -> None:
+    """정지에서 시작한 런(성형 · 준정적 — 초기 총에너지 ≈ 0)의 총에너지 표류 비율은 0 나누기다 — 게이트를 건너뛰고 표식을 남긴다.
+    shield_can 성형 런 실측: 초기 총에너지 4e-20 으로 나눠 표류 1.5e18 % → 거짓 FAIL."""
+    cycles = [
+        _cycle(0.0, 0.0,  4.0e-20, 0.0, 0.0, 4.0e-20),
+        _cycle(0.5, 1e-3, 1.0,     0.0, 0.0, 1.0),
+        _cycle(1.0, 0.0,  2.0,     0.0, 0.0, 2.0),
+    ]
+    r = audit_cycles(cycles)
+    assert r["summary"]["te_drift_pct"] is None and r["summary"]["te_significant"] is False
+    assert any(f.startswith("TE_gate_skipped") for f in r["flags"])
+    assert r["pass_fail"] == "UNKNOWN"
+
+
+def test_impact_run_keeps_te_drift_gate() -> None:
+    """충격 런은 초기 총에너지 = 초기 운동 에너지라 그대로 잰다."""
+    ke0 = 1.0e5
+    cycles = [_cycle(0.0, ke0, 0.0, 0.0, 0.0, ke0), _cycle(1.0e-3, ke0 * 0.5, ke0 * 0.4, 0.0, 0.0, ke0 * 0.9)]
+    r = audit_cycles(cycles)
+    assert r["summary"]["te_significant"] is True and r["summary"]["te_drift_pct"] == 10.0
+    assert r["pass_fail"] == "FAIL" and not any(f.startswith("TE_gate_skipped") for f in r["flags"])
