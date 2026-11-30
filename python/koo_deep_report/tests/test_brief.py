@@ -183,3 +183,59 @@ def test_bonded_contacts_are_not_contact_events():
     assert ev["peak_contact_force"]["cid"] == 172 and ev["peak_contact_force"]["value"] == 0.3
     res.contact_metrics["interfaces"] = res.contact_metrics["interfaces"][:2]
     assert not any(e["kind"] in ("first_engage", "peak_contact_force") for e in build(res)["events"])
+
+
+def _fake_solver_quality(monkeypatch, **funcs):
+    import sys
+    import types
+    pkg, sq = types.ModuleType("koo_impact_report"), types.ModuleType("koo_impact_report.solver_quality")
+    for k, f in funcs.items():
+        setattr(sq, k, f)
+    pkg.solver_quality = sq
+    monkeypatch.setitem(sys.modules, "koo_impact_report", pkg)
+    monkeypatch.setitem(sys.modules, "koo_impact_report.solver_quality", sq)
+
+
+def test_solver_quality_from_binout_glstat(monkeypatch):
+    """ASCII glstat 이 없고 binout 에만 glstat 이 있는 런(MPP)도 같은 게이트로 — 주기 목록을 audit_cycles 에 넘긴다."""
+    from koo_deep_report.core.binout_reader import BinoutData, GlstatBranchData
+    res = _result()
+    res.binout_data = BinoutData(glstat=GlstatBranchData(
+        t=[0.0, 1.0], kinetic_energy=[10.0, 4.0], internal_energy=[0.0, 5.0], total_energy=[10.0, 9.0],
+        hourglass_energy=[0.0, 0.5], sliding_interface_energy=[]))
+    seen = {}
+
+    def audit_cycles(cycles):
+        seen["cycles"] = cycles
+        return {"available": True, "pass_fail": "FAIL", "n_cycles": len(cycles), "summary": {"te_drift_pct": 10.0},
+                "flags": ["TE_drift>=5.0%"]}
+    _fake_solver_quality(monkeypatch, audit_cycles=audit_cycles)
+    b = build(res)
+    assert seen["cycles"] == [{"t": 0.0, "ke": 10.0, "ie": 0.0, "te": 10.0, "hg": 0.0},
+                              {"t": 1.0, "ke": 4.0, "ie": 5.0, "te": 9.0, "hg": 0.5}]
+    q = [x for x in b["quality"] if x["code"] == "Q-SOLVER"]
+    assert q and "FAIL" in q[0]["message"] and "TE_drift" in q[0]["message"]
+    assert b["run"]["solver_quality"]["source"] == "binout"
+
+
+def test_unjudged_solver_quality_is_said():
+    """glstat 이 어디에도 없으면 「해석 품질을 판정하지 못했다」 — 안 본 것과 괜찮은 것은 다르다(erode7: binout 에 ncforc 뿐)."""
+    b = build(_result())
+    q = [x for x in b["quality"] if x["code"] == "Q-SOLVER"]
+    assert q and "판정하지 못했다" in q[0]["message"] and "glstat 이 없다" in q[0]["message"]
+    assert b["run"]["solver_quality"] is None
+
+
+def test_brief_json_is_strict_without_nan(monkeypatch, tmp_path):
+    """요약에 NaN(값 없는 열)이 섞여도 브리프 JSON 은 엄격한 JSON — NaN 은 None 으로."""
+    res = _result()
+    glstat = tmp_path / "glstat"
+    glstat.write_text("", encoding="utf-8")
+    res.sim_info.glstat = glstat
+    _fake_solver_quality(monkeypatch, audit_run=lambda p: {
+        "available": True, "pass_fail": "PASS", "n_cycles": 3, "flags": [],
+        "summary": {"hg_peak": float("nan"), "te_drift_pct": 0.5}})
+    b = build(res)
+    json.dumps(b, allow_nan=False)
+    assert b["run"]["solver_quality"]["summary"] == {"hg_peak": None, "te_drift_pct": 0.5}
+    assert not any(x["code"] == "Q-SOLVER" for x in b["quality"])

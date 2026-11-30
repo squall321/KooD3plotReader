@@ -7,7 +7,8 @@
   - 없는 값은 None 과 품질 코드 · 사유로 비운다. 0 으로 채우지 않는다.
   - 키 · 코드는 영어, 서술은 한국어. 마크다운은 MD_LIMIT 바이트를 넘지 않는다(파트가 많으면 응력 순 상위만 표에).
 품질 코드 — Q-UNMEASURED(값이 없다 · 사유), Q-UNIT(단위계 미검출), Q-TERM(종료가 정상이 아니거나 모른다),
-Q-NO-LIMIT(한계 응력이 없어 안전율을 내지 않았다), Q-ERODED(침식 — 분석기 머리의 erosion), Q-SOLVER(glstat 해석 품질 WARN · FAIL),
+Q-NO-LIMIT(한계 응력이 없어 안전율을 내지 않았다), Q-ERODED(침식 — 분석기 머리의 erosion),
+Q-SOLVER(glstat 해석 품질 WARN · FAIL, 또는 판정하지 못했다 — glstat 이 없다 등),
 Q-TRUNC(시계열이 잘려 피크 요소 번호가 없다 — 옛 analysis_result.json).
 표는 docs/ai_readable_results_2026-11/quality-codes.md.
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
 
 from .core.contact_metrics import _ENGAGE_REL
@@ -74,6 +76,24 @@ def _units(result) -> dict:
             "detected": bool(system) or stress != "덱 단위"}
 
 
+def _binout_cycles(g) -> list[dict]:
+    """binout glstat → solver_quality 주기 목록(t · ke · ie · te · hg · sl — 없는 열은 뺀다)"""
+    cols = {"t": g.t, "ke": g.kinetic_energy, "ie": g.internal_energy, "te": g.total_energy,
+            "hg": g.hourglass_energy, "sl": g.sliding_interface_energy}
+    return [{k: float(v[i]) for k, v in cols.items() if i < len(v)} for i in range(len(g.t))]
+
+
+def _finite(x):
+    """NaN · inf 를 None 으로 — 브리프 JSON 은 엄격한 JSON 이다(값 없음은 None)"""
+    if isinstance(x, float) and not math.isfinite(x):
+        return None
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_finite(v) for v in x]
+    return x
+
+
 def _val(v, unit, **extra):
     d = {"value": v, "unit": unit}
     d.update({k: x for k, x in extra.items() if x is not None and x != ""})
@@ -100,17 +120,29 @@ def build(result, output_dir: Path | None = None) -> dict:
         quality.append({"code": "Q-ERODED", "part_id": None,
                         "message": f"침식 — 솔리드가 상태 {int(ero.get('first_state', -1)) + 1} (t = {_fmt(ero.get('first_time'))})부터 지워졌다"
                                    f"(한 상태 최대 {ero['max_deleted_solids']}개). 지운 요소는 응력 · 변형률 통계에서, 떨어져 나간 절점은 운동 지표에서 뺐다"})
-    # 해석 품질 — glstat 에너지 균형(impact solver_quality 게이트: 총에너지 표류 · 모래시계 · 미끄럼 에너지). 없으면 묻지 않는다
-    solver = None
-    if getattr(sim, "glstat", None):
+    # 해석 품질 — glstat 에너지 균형(impact solver_quality 게이트: 총에너지 표류 · 모래시계 · 미끄럼 에너지).
+    # ASCII glstat 이 없으면 binout 의 glstat 으로. 판정하지 못하면 그 사유를 싣는다 — 안 본 것과 괜찮은 것은 다르다
+    solver, unjudged = None, ""
+    bg = getattr(getattr(result, "binout_data", None), "glstat", None)
+    if getattr(sim, "glstat", None) or (bg is not None and bg.t):
         try:
-            from koo_impact_report.solver_quality import audit_run
-            solver = audit_run(sim.glstat)
-        except Exception:  # noqa: BLE001 — 검출기가 없거나 glstat 을 못 읽으면 판정 없이 둔다
-            solver = None
+            from koo_impact_report import solver_quality as sq
+            solver = (sq.audit_run(sim.glstat) if getattr(sim, "glstat", None)
+                      else dict(sq.audit_cycles(_binout_cycles(bg)), source="binout"))
+        except Exception as e:  # noqa: BLE001 — 검출기가 없거나 glstat 을 못 읽으면 판정 없이 둔다
+            unjudged = f"검출기(koo_impact_report.solver_quality)를 쓰지 못했다 — {type(e).__name__}"
+        if solver is not None and not solver.get("available"):
+            unjudged = "glstat 을 읽지 못했다(주기 0)"
+        elif solver is not None and solver.get("pass_fail") == "UNKNOWN":
+            unjudged = "게이트에 쓸 값이 없다(초기 운동 에너지 · 총에너지가 0 등)"
+    else:
+        unjudged = "glstat 이 없다(ASCII · binout 둘 다)"
     if solver and solver.get("available") and solver.get("pass_fail") in ("WARN", "FAIL"):
         quality.append({"code": "Q-SOLVER", "part_id": None,
                         "message": f"해석 품질 {solver['pass_fail']} — " + ", ".join(solver.get("flags") or [])})
+    elif unjudged:
+        quality.append({"code": "Q-SOLVER", "part_id": None,
+                        "message": f"해석 품질(에너지 균형)을 판정하지 못했다 — {unjudged}"})
 
     parts = []
     ordered = sorted(result.parts.values(),
@@ -205,7 +237,7 @@ def build(result, output_dir: Path | None = None) -> dict:
             if (out / name).is_file():
                 source[k] = {"file": name, "sha256": _sha256(out / name)}
 
-    return {
+    return _finite({
         "format": FORMAT, "format_version": FORMAT_VERSION,
         "producer": {"tool": "koo_deep_report.brief"},
         "source": source,
@@ -215,7 +247,8 @@ def build(result, output_dir: Path | None = None) -> dict:
                 "termination": term, "termination_source": getattr(sim, "termination_source", "unknown"),
                 "analyzer_commit": meta.get("tool_commit", ""), "units": units,
                 "erosion": ero or None,
-                "solver_quality": ({k: solver.get(k) for k in ("pass_fail", "flags", "summary")}
+                "solver_quality": (dict({k: solver.get(k) for k in ("pass_fail", "flags", "summary")},
+                                        source=solver.get("source", "glstat"))
                                    if solver and solver.get("available") else None)},
         "key": key,
         "parts": parts,
@@ -223,7 +256,7 @@ def build(result, output_dir: Path | None = None) -> dict:
         "quality": quality,
         "figures": figures,
         "definitions": definitions,
-    }
+    })
 
 
 def _who(m: dict) -> str:
@@ -332,6 +365,6 @@ def write_for_result(result, output_dir: Path) -> tuple[Path, Path]:
     out = Path(output_dir)
     b = build(result, out)
     jp, mp = out / "report.brief.json", out / "report.brief.md"
-    jp.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    jp.write_text(json.dumps(b, ensure_ascii=False, indent=1, allow_nan=False), encoding="utf-8")
     mp.write_text(render_md(b), encoding="utf-8")
     return jp, mp
