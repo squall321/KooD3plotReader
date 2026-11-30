@@ -333,3 +333,47 @@ v55 판정 중에 찾았다. 저 12개의 `_custom_report_ua.yaml` 이 세트 �
 **앞으로.** `core/keyword_fields.py` 가 바뀌면 내 밀도 판독이 바뀐다 — 통로 2 에
 넣었고, 상류에도 변경 시 알려 달라고 요청했다. 실덱 셋은 전환 전후 모두
 `2.77e-09` 로 같다.
+
+
+### v57 (예정) — `dc0ee05` binout 범례 이름 · **값이 바뀐다. 이름만, 그리고 고쳐지는 쪽으로** (2026-11-30)
+
+**처음으로 내 캠페인 산출이 실제로 바뀌는 판이다.** `binout_reader` 는 통로 2 의
+의존 여섯 중 하나이고, 상류가 rcforc · sleout · matsum 범례 이름 짝짓기를 고쳤다.
+상류 말은 「sphere 쪽 손댈 것은 없습니다」 였는데 **코드는 맞고 값은 바뀐다.**
+
+**내 덱이 최악 조건이었다.** 접촉 카드 27개 중 **첫 카드가
+`*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID`**(65행)다. 단일면 접촉은 범례에 이름이
+있으나 rcforc 에 힘을 쓰지 않으므로, 범례를 번호 개수로 잘라 쓰면 **첫 칸부터
+어긋나 뒤 26개가 전부 밀린다.**
+
+**실측 — 한 칸 밀림이 아니라 문자열 중간에서 잘렸다.** 같은 binout 으로 `dc0ee05`
+전후 `parse_binout` 을 나란히 돌렸다(도구 `.work/legend_shift/probe4.py`).
+
+| 섹션 | 결과 |
+|---|---|
+| `rcforc` | 52항목 중 **16항목의 `name` 이 달라진다**. `fmag` · `fx` · `fy` · `fz` · `interface_id` · `peak_fmag` · `side` · `t` 는 **전부 동일** |
+| `glstat` · `matsum` | **동일** (아래 NaN 함정 참조) |
+| `sleout` | 내 덱은 항목 0 |
+
+옛 이름이 어떻게 망가져 있었는지 — 점점 더 어긋난다.
+
+```
+[34] old 'Contact Region 18                      C'   new 'Contact Region 18'
+[36] old 'ontact Region 19                    Cont'   new 'Contact Region 19'   ← C 가 잘렸다
+[38] old 'act Region 20                    Contact'   new 'Contact Region 20'
+```
+
+→ **내 기존 리포트의 접촉 인터페이스 이름 16개가 망가져 있었다.** 이 판은 그것을
+고친다. 회귀 비교를 돌리면 차이가 나오는데, **그 차이 전부가 이름 복구여야 한다** —
+숫자가 하나라도 움직이면 그건 다른 문제다.
+
+`contact_metrics.json` 의 `interfaces[]` 에 `keyword` 키가 덧붙는다(추가만) —
+sphere 는 `.get()` 으로 읽으니 영향 없다.
+
+#### 산출물을 맞댈 때 NaN 함정
+
+이 측정에서 `glstat` · `matsum` 이 처음에 「다르다」 로 나왔다. **dataclass `==` 는
+NaN 때문에 거짓이 된다**(`nan != nan`). 자료는 같았다. NaN 을 같게 보는 비교로
+다시 재서 동일을 확인했고, 그러지 않았으면 상류에 **헛 경고**를 보냈을 것이다.
+산출물 동일성을 `==` 로 재는 모든 자리에 해당한다 — 미계측을 None · NaN 으로
+두기로 한 뒤라 NaN 이 늘었으므로 더 그렇다.
