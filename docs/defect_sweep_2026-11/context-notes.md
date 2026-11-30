@@ -1190,3 +1190,14 @@ C++ 렌더 켠 36 · 끈 9 통과. 뷰어는 `.work/gui_build` 에서 빌드만 
   그림은 소켓이 생긴 뒤에야 넘기고, 상한 안에 안 생기면 끄고 RuntimeError.
 - **시험 먼저** — `test_lspp_xvfb` 에 16 s 뒤 뜨는 Xvfb(진짜 Xvfb 앞에 sleep 감싸개 — 종전 rc 97 → 고친 뒤 rc 0),
   `test_figures.py::test_display_waits_for_slow_xvfb`(7 s 감싸개 — 종전 소켓 없이 넘김 → 고친 뒤 통과). C++ 36 · 9, 그림 시험 39 통과.
+
+## 21. binout 범례 이름 밀림 (11-30, AI 브리프 P3 실덱 대조에서)
+
+- **증상** — Test_Impact_A 런의 rcforc 인터페이스 172 에 「Body Interaction」, 173 에 「Contact_172」 가 붙었다. 키워드는 171 = Body Interaction(단일면), 172 = Contact_172, 173 = Contact_173.
+- **원인** — binout 범례는 legend_ids 순서의 80자 칸이다. rcforc 는 힘을 쓰지 않는 단일면 접촉(`singlesided` 171)의 이름도 범례에 남겨 legend_ids 28 · rcforc 번호 27 이 된다.
+  `_parse_rcforc` 가 범례를 rcforc 고유 번호 개수(27)로 나눠 2240/27 = 82자씩 자르니 칸이 2자씩 밀리고, 이름이 오른쪽 맞춤이라 앞쪽은 버티다가 171 뒤부터 한 칸 앞 이름이 붙었다.
+- **영향** — deep · sphere · impact 의 접촉 탭 · 에너지 흐름 · contact_metrics 이름(표시). 번호 짝(src · dst)은 CID 로 contact_map 에 붙어 맞았고, 힘 값도 그대로.
+- **고침(dc0ee05)** — `_legend_names(b, branch, legend, ids)`: legend_ids 가 있으면 그 순서로 이름을 짝짓고 ids 순서로 돌려준다. 없으면 예전처럼 번호 개수로 나눈다. sleout · matsum 도 같은 꼴(잠복).
+  시험 `tests/test_binout_legend.py` 셋(실덱 꼴 재현 · sleout/matsum · legend_ids 없는 옛 binout).
+- **같이 본 것(결함 아님)** — 그 런의 172 · 173 힘은 원 binout 열도 전 구간 0 이다(1 ms 동안 충격은 단일면 171 이 받는데 rcforc 를 안 쓴다). 다른 런(075531)은 172 · 173 에 1189 · 2088.
+  matsum 범례는 이 덱에서 lasso 디코딩이 `chr() arg not in range` 로 실패한다(_read_opt 가 이미 흡수 — 2026-07 기록).

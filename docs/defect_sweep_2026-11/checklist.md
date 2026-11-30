@@ -100,7 +100,7 @@
 ## 14. 사용자 결정 넷(11-27)
 - [x] 침식 덱 떨어진 절점을 운동 지표에서 뺀다 — `data::LiveNodes` · MotionAnalyzer · 절점 세트 · 타깃 색 범위, 시험 셋 · erode7 전 · 뒤
 - [x] v56 판정 꾸러미 · 로컬 예행(어긋남 0) → a9 판정(불요) → push 3d2a903..7a210a5 → v56 굽기 요청
-- [ ] v56 배포 확인 — `check_v56.sh <새 SIF> v56` → `cmp_v56.py v55 v56 local`
+- [x] v56 배포 확인 — `check_v56.sh <새 SIF> v56` → `cmp_v56.py v55 v56 local` — 헤드 SIF(VERSION 7a210a5) 어긋남 0(11-30), pykoocae-53 에 알림
 - [x] 파이썬 고정폭 읽기 공용 함수 `core/keyword_fields.card_fields`(deep keyword_parser · contact_map, sphere 는 a9 선택) — 실덱 88곳 같음
 - [x] 원시 내보내기 적분점 최대 · 평균 선택지(v57 감) — 설계 §17, 구현 §19
   - [x] 공용 축약 `data::SolidIpLayout` 곁 — first(종전 · 기본) · max(LS-PrePost 「max IP. value」 — 물리량마다 쓰인 적분점의 최대) · mean(쓰인 적분점 평균 텐서 = 요소 중심값)
@@ -109,3 +109,7 @@
 
 ## 15. Xvfb 시동 기다림(11-27, v56 판정에서)
 - [x] LS-PrePost 렌더러 15 s → 120 s · deep 그림 5 s(소켓 없이 넘김) → 소켓까지 120 s — 시험 둘
+
+## 16. AI 브리프 P3 길에 본 것(11-30)
+- [x] binout 범례 이름 밀림 — rcforc 범례에 단일면 접촉 이름이 남아 뒤 인터페이스 이름이 한 칸씩 밀리던 것, legend_ids 로 짝짓기(dc0ee05) — 시험 셋 · Test_Impact_A 실덱, a9 에 알림
+- [ ] v57 꾸러미에 충격 덱 접촉 이름 절 — 예행 체인이 끝난 뒤(돌고 있는 스크립트는 고치지 않는다)
