@@ -130,3 +130,56 @@ def test_erosion_and_solver_quality_codes(monkeypatch, tmp_path):
     assert b["run"]["solver_quality"]["pass_fail"] == "FAIL" and b["run"]["erosion"]["max_deleted_solids"] == 35030
     md = render_md(b)
     assert "Q-ERODED" in md and "Q-SOLVER" in md and "해석 품질 FAIL" in md
+
+
+def test_events_contact_erosion_and_truncation():
+    """P3 — 사건에 첫 맞물림(피크의 1% 를 처음 넘은 가장 이른 인터페이스) · 접촉력 최대 · 침식 시작, 품질에 잘린 시계열(Q-TRUNC)."""
+    res = _result()
+    dr = res.d3plot_result
+    # 옛 analysis_result.json 처럼 시계열이 잘려 피크 시점의 점이 없다 — 값 · 시각은 전 상태 기준, 요소 번호만 없다
+    dr.stress[0] = _parse_series({"part_id": 1, "quantity": "von_mises", "unit": "MPa", "num_points": 41,
+                                  "global_max": 100.0, "global_min": 0.0, "time_of_max": 1.5,
+                                  "data": [{"time": 0.0, "max": 0.0, "min": 0.0, "avg": 0.0, "max_element_id": 1}]})
+    dr.metadata["erosion"] = {"max_deleted_solids": 12, "first_time": 0.4, "first_state": 3}
+    res = _aggregate(res.sim_info, dr, None, 250.0, "case")
+    res.contact_metrics = {"available": True, "interfaces": [
+        {"cid": 1, "name": "A-B", "engage_t0": 0.10, "peak_force": 50.0, "peak_time": 0.30},
+        {"cid": 2, "name": "B-C", "engage_t0": 0.05, "peak_force": 80.0, "peak_time": 0.20},
+        {"cid": 3, "name": "never", "engage_t0": None, "peak_force": None, "peak_time": None}]}
+    b = build(res)
+    kinds = {(e["kind"], e["t"]) for e in b["events"]}
+    assert ("first_engage", 0.05) in kinds and ("peak_contact_force", 0.20) in kinds and ("erosion_start", 0.4) in kinds
+    ts = [e["t"] for e in b["events"]]
+    assert ts == sorted(ts)
+    peak_f = next(e for e in b["events"] if e["kind"] == "peak_contact_force")
+    assert peak_f["value"] == 80.0 and peak_f["cid"] == 2
+    trunc = [q for q in b["quality"] if q["code"] == "Q-TRUNC"]
+    assert trunc and trunc[0]["part_id"] == 1 and "40점" in trunc[0]["message"]
+    vm1 = next(p for p in b["parts"] if p["part_id"] == 1)["peak"]["von_mises"]
+    assert vm1["value"] == 100.0 and vm1["time"] == 1.5 and vm1.get("element_id") is None
+    assert "first_engage" in b["definitions"] and "erosion_start" in b["definitions"]
+    md = render_md(b)
+    assert "첫 접촉 맞물림" in md and "B-C" in md and "침식 시작" in md and "Q-TRUNC" in md
+
+
+def test_event_definitions_only_when_events_exist():
+    """접촉 · 침식 사건이 없으면 그 정의를 싣지 않는다 — 8 KB 마크다운을 아낀다."""
+    b = build(_result())
+    assert not any(e["kind"] in ("first_engage", "peak_contact_force", "erosion_start") for e in b["events"])
+    assert "first_engage" not in b["definitions"] and "erosion_start" not in b["definitions"]
+
+
+def test_bonded_contacts_are_not_contact_events():
+    """묶음 접촉(TIED · SPOTWELD)은 첫 출력부터 힘이 걸려 「첫 접촉」 이 해석 시작이 된다 — 사건에서 뺀다(충격 덱 실측: 묶음 25개가 t = 5e-6)."""
+    res = _result()
+    res.contact_metrics = {"available": True, "interfaces": [
+        {"cid": 92, "name": "Region", "keyword": "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID",
+         "engage_t0": 5e-6, "peak_force": 0.5, "peak_time": 5e-6},
+        {"cid": 7, "name": "weld", "keyword": "*CONTACT_SPOTWELD", "engage_t0": 5e-6, "peak_force": 9.0, "peak_time": 1e-5},
+        {"cid": 172, "name": "impact", "keyword": "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID",
+         "engage_t0": 2e-4, "peak_force": 0.3, "peak_time": 3e-4}]}
+    ev = {e["kind"]: e for e in build(res)["events"]}
+    assert ev["first_engage"]["cid"] == 172 and ev["first_engage"]["t"] == 2e-4
+    assert ev["peak_contact_force"]["cid"] == 172 and ev["peak_contact_force"]["value"] == 0.3
+    res.contact_metrics["interfaces"] = res.contact_metrics["interfaces"][:2]
+    assert not any(e["kind"] in ("first_engage", "peak_contact_force") for e in build(res)["events"])

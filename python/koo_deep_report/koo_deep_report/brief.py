@@ -7,7 +7,8 @@
   - 없는 값은 None 과 품질 코드 · 사유로 비운다. 0 으로 채우지 않는다.
   - 키 · 코드는 영어, 서술은 한국어. 마크다운은 MD_LIMIT 바이트를 넘지 않는다(파트가 많으면 응력 순 상위만 표에).
 품질 코드 — Q-UNMEASURED(값이 없다 · 사유), Q-UNIT(단위계 미검출), Q-TERM(종료가 정상이 아니거나 모른다),
-Q-NO-LIMIT(한계 응력이 없어 안전율을 내지 않았다), Q-ERODED(침식 — 분석기 머리의 erosion), Q-SOLVER(glstat 해석 품질 WARN · FAIL).
+Q-NO-LIMIT(한계 응력이 없어 안전율을 내지 않았다), Q-ERODED(침식 — 분석기 머리의 erosion), Q-SOLVER(glstat 해석 품질 WARN · FAIL),
+Q-TRUNC(시계열이 잘려 피크 요소 번호가 없다 — 옛 analysis_result.json).
 표는 docs/ai_readable_results_2026-11/quality-codes.md.
 """
 from __future__ import annotations
@@ -15,6 +16,8 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+
+from .core.contact_metrics import _ENGAGE_REL
 
 FORMAT = "koo.brief"
 FORMAT_VERSION = 1
@@ -35,6 +38,14 @@ DEFINITIONS = {
     "displacement": "절점 변위 크기 |u| 의 최대 — 침식 덱에서는 지운 요소에만 속해 떨어져 나간 절점을 뺀다",
     "acceleration": "파트 평균 가속도 크기의 최대",
     "safety_factor": "한계 응력 / 피크 von Mises — 한계 출처는 재료 카드(mat_card) · 수동(manual) · 없음(none)",
+}
+
+#: 사건 정의 — 그 사건이 있을 때만 definitions 에 싣는다
+EVENT_DEFINITIONS = {
+    "first_engage": f"접촉 맞물림 시작 — rcforc 인터페이스 힘이 그 인터페이스 피크의 {_ENGAGE_REL:.0%} 를 처음 넘은 시각, "
+                    "가장 이른 인터페이스(힘이 0 을 처음 넘은 시각이 아니다). 묶음 접촉(TIED · SPOTWELD)은 뺀다",
+    "peak_contact_force": "접촉력 최대 — rcforc 인터페이스 힘 크기의 최대(덱 단위 그대로). 묶음 접촉은 뺀다",
+    "erosion_start": "침식 시작 — 솔리드가 처음 지워진 상태의 시각(분석기 metadata.erosion)",
 }
 
 
@@ -118,6 +129,10 @@ def build(result, output_dir: Path | None = None) -> dict:
             why = p.peak_stress_reason or ""
             quality.append({"code": "Q-UNMEASURED", "part_id": p.part_id,
                             "message": why if why.startswith("응력") else "응력 이력 없음" + (f" — {why}" if why else "")})
+        elif p.peak_element_id is None and p.peak_element_reason:
+            quality.append({"code": "Q-TRUNC" if p.peak_element_reason.startswith("시계열 잘림") else "Q-UNMEASURED",
+                            "part_id": p.part_id,
+                            "message": f"피크 요소 번호 없음 — {p.peak_element_reason}(피크 값 · 시각은 전 상태 기준 그대로다)"})
         if p.peak_strain is None:
             quality.append({"code": "Q-UNMEASURED", "part_id": p.part_id, "message": "소성 변형률 이력 없음"})
         if p.peak_disp_mag is None:
@@ -152,11 +167,28 @@ def build(result, output_dir: Path | None = None) -> dict:
         q = next(x for x in parts if x["part_id"] == key["min_safety_factor"]["part_id"])
         key["min_safety_factor"].update(stress_limit=q["limits"]["stress_limit"], source=q["limits"]["stress_source"])
 
-    events = sorted(({"t": q["peak"]["von_mises"]["time"], "kind": "peak_von_mises", "part_id": q["part_id"],
-                      "value": q["peak"]["von_mises"]["value"]}
-                     for q in parts[:5] if (q["peak"]["von_mises"]["value"] or 0.0) > 0.0
-                     and q["peak"]["von_mises"].get("time") is not None),
-                    key=lambda e: (e["t"], e["part_id"]))
+    events = [{"t": q["peak"]["von_mises"]["time"], "kind": "peak_von_mises", "part_id": q["part_id"],
+               "value": q["peak"]["von_mises"]["value"]}
+              for q in parts[:5] if (q["peak"]["von_mises"]["value"] or 0.0) > 0.0
+              and q["peak"]["von_mises"].get("time") is not None]
+    cm = getattr(result, "contact_metrics", None) or {}
+    # 묶음 접촉은 첫 출력부터 힘이 걸린다 — 넣으면 「첫 접촉」 이 해석 시작이 된다
+    faces = [f for f in ((cm.get("interfaces") or []) if cm.get("available") else [])
+             if not any(w in (f.get("keyword") or "").upper() for w in ("TIED", "SPOTWELD"))]
+    eng = [f for f in faces if f.get("engage_t0") is not None]
+    if eng:
+        f = min(eng, key=lambda x: x["engage_t0"])
+        events.append({"t": f["engage_t0"], "kind": "first_engage", "cid": f.get("cid"), "name": f.get("name") or ""})
+    hit = [f for f in faces if (f.get("peak_force") or 0.0) > 0.0 and f.get("peak_time") is not None]
+    if hit:
+        f = max(hit, key=lambda x: x["peak_force"])
+        events.append({"t": f["peak_time"], "kind": "peak_contact_force", "cid": f.get("cid"), "name": f.get("name") or "",
+                       "value": f["peak_force"], "unit": "덱 단위"})
+    if ero.get("max_deleted_solids") and ero.get("first_time") is not None:
+        events.append({"t": ero["first_time"], "kind": "erosion_start", "state_index": ero.get("first_state")})
+    events.sort(key=lambda e: (e["t"], e["kind"], e.get("part_id") or 0))
+    definitions = dict(DEFINITIONS)
+    definitions.update({k: v for k, v in EVENT_DEFINITIONS.items() if any(e["kind"] == k for e in events)})
 
     figures = []
     for f in (getattr(result, "figures", None) or {}).get("figures") or []:
@@ -190,7 +222,7 @@ def build(result, output_dir: Path | None = None) -> dict:
         "events": events,
         "quality": quality,
         "figures": figures,
-        "definitions": DEFINITIONS,
+        "definitions": definitions,
     }
 
 
@@ -264,16 +296,28 @@ def _render(b: dict, table_rows: int) -> str:
         L.append("- 표지 없음")
 
     if b["events"]:
-        L += ["", "## 사건"]
+        L += ["", "## 사건 — 시각 순"]
         for e in b["events"]:
-            L.append(f"- t = {_fmt(e['t'])} — 파트 {e['part_id']} σ_vm 피크 {_fmt(e['value'])} {u['stress']}")
+            face = f"인터페이스 {e.get('cid')}" + (f" {e['name']}" if e.get("name") else "")
+            if e["kind"] == "peak_von_mises":
+                what = f"파트 {e['part_id']} σ_vm 피크 {_fmt(e['value'])} {u['stress']}"
+            elif e["kind"] == "first_engage":
+                what = f"첫 접촉 맞물림 — {face}"
+            elif e["kind"] == "peak_contact_force":
+                what = f"접촉력 최대 {_fmt(e['value'])} {e['unit']} — {face}"
+            elif e["kind"] == "erosion_start":
+                what = "침식 시작 — 솔리드가 지워지기 시작했다"
+            else:
+                what = e["kind"]
+            L.append(f"- t = {_fmt(e['t'])} — {what}")
     if b["figures"]:
         L += ["", "## 그림"]
         for f in b["figures"][:LIST_ROWS]:
             L.append(f"- `{f['file']}` — {f['caption']}")
     L += ["", "## 정의"]
     names = {"von_mises": "σ_vm", "plastic_strain": "ε_p", "max_principal": "σ1", "min_principal": "σ3",
-             "displacement": "변위", "acceleration": "가속도", "safety_factor": "안전율"}
+             "displacement": "변위", "acceleration": "가속도", "safety_factor": "안전율",
+             "first_engage": "첫 접촉 맞물림", "peak_contact_force": "접촉력 최대", "erosion_start": "침식 시작"}
     for key_, text in b["definitions"].items():
         L.append(f"- {names.get(key_, key_)} — {text}")
     if b["source"]:
