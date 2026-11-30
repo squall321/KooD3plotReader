@@ -27,7 +27,8 @@
 - [ ] sphere · impact · federate 캠페인 한 장 · 런 키로 내려가기
 
 ## P5. 질의 창구
-- [ ] `koo_brief` CLI(읽기 전용) · SmartTwinMCP 도구 삼종
+- [x] 읽기 전용 질의 `python3 -m koo_deep_report.brief_query` — show · parts · part · series · events · compare · worst(12ba392), 시험 여섯 · 실폴더 넷
+- [ ] SIF 명령 이름 `koo_brief`(apptainer 래퍼) · SmartTwinMCP 도구 삼종(result_brief · result_query · result_compare) — SmartTwinMCP 쪽과 맞출 것
 
 ## P6. 평가
 - [ ] 골든 질문 세트(원장에서 기계로) · 정답률 · 지어낸 답 비율 · 판마다 회귀

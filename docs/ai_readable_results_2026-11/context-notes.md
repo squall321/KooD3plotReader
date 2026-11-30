@@ -77,3 +77,12 @@
   전부 NaN 인 구간에서 nanargmax 가 예외를 내니 유한한 점만 넘긴다(값 없는 점은 시계열에서 빠지고 n_source 에 원 점 수).
 - **마크다운엔 안내 한 줄** — 점 26개 × 세 파트는 8 KB 를 많이 쓴다. 모양이 필요한 소비자는 JSON 을 읽는다.
 - **대조** — 꾸러미 check_brief.py 가 점마다 원장(stress_history.data)의 같은 시각 값과, 피크(global_max · time_of_max) 포함, n_source 를 맞댄다.
+
+## 2026-11-30 P5 질의 창구(첫 절반)
+
+- **모듈 하나 · 읽기만** — `koo_deep_report/brief_query.py`. deep 본체는 import 하지 않는다(산출에 영향 없음). 응답은 `{"command", "answer", "source": [{file, sha256}], "quality"}`, 실패는 `{"error"}` + 종료 코드 2.
+- **값을 만들지 않는다** — parts · part · events 는 브리프 그대로, series 는 원장(analysis_result.json) 이력을 솎기만(`figures.charts._extreme_indices`). 없는 파트 · 물리량은 오류(0 으로 채우지 않는다).
+- **단위** — 원장 이력의 단위 라벨은 분석기가 단위를 모를 때 `deck_units` 다. 브리프가 검출한 단위계(MPa 등)를 `unit` 으로, 원장 라벨은 `ledger_unit` 으로 둘 다 싣는다(실폴더 erode7 에서 보고 고침).
+- **낡은 원장** — 브리프의 source.analysis_result.sha256 과 지금 원장이 다르면 warning(브리프를 다시 만들 것).
+- **compare · worst 의 지표** — σ_vm · ε_p · 변위(클수록 나쁨) · 안전율(작을수록 나쁨). 값이 없는 폴더는 순위 맨 뒤에 사유와 함께.
+- **다음** — SIF 에 `koo_brief` 명령 이름(apptainer 래퍼 — pyKooCAE 굽기와 맞출 것), SmartTwinMCP 도구 삼종은 그 저장소 세션과 계약을 맞춘다.
