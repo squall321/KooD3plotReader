@@ -13,6 +13,8 @@
 - [x] 품질 코드 표 `quality-codes.md`(Q-UNMEASURED · Q-UNIT · Q-TERM · Q-NO-LIMIT · Q-ERODED · Q-SOLVER) — Q-NAN 은 다음
 - [x] Q-TRUNC — 피크 값은 있는데 요소 번호가 없을 때 사유(잘린 시계열 = 옛 analysis_result.json, 그 밖 Q-UNMEASURED) · 261b7df
 - [x] deep 해석 품질(impact solver_quality → Q-SOLVER) · 침식 통계(분석기 `metadata.erosion` → Q-ERODED)
+- [x] Q-SOLVER 넓히기 — binout glstat 대체(audit_cycles 1f98e45), 판정 불가도 사유와 함께(4e084bc), 정지 시작 런 거짓 FAIL 고침(6abe86c), 브리프 JSON 엄격(NaN → None)
+- [ ] Q-NAN — 크기로 「비정상」 을 가르는 건 임계값 발명이라 보류(사용자 결정 거리). NaN · inf 는 이미 None 으로
 
 ## P3. 사건 · 시계열
 - [x] 사건 첫 묶음 — 첫 접촉 맞물림(first_engage) · 접촉력 최대 · 침식 시작, 묶음 접촉(TIED · SPOTWELD) 제외, 정의는 사건 있을 때만 · 261b7df
