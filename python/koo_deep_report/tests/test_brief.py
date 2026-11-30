@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from koo_deep_report.__main__ import _aggregate
-from koo_deep_report.brief import MD_LIMIT, build, render_md, write_for_result
+from koo_deep_report.brief import MD_LIMIT, SERIES_PARTS, SERIES_POINTS, build, render_md, write_for_result
 from koo_deep_report.core.d3plot_reader import _parse_series
 from koo_deep_report.report.models import D3plotResult, MotionData, SimInfo
 
@@ -239,3 +239,25 @@ def test_brief_json_is_strict_without_nan(monkeypatch, tmp_path):
     json.dumps(b, allow_nan=False)
     assert b["run"]["solver_quality"]["summary"] == {"hg_peak": None, "te_drift_pct": 0.5}
     assert not any(x["code"] == "Q-SOLVER" for x in b["quality"])
+
+
+def test_series_keep_the_peak_in_a_few_dozen_points():
+    """P3 — 응력 상위 파트의 σ_vm 최대 시계열을 피크를 지켜 수십 점으로(LLM 이 모양을 말할 수 있게). 원 점 수 · 방법을 싣는다."""
+    res = _result()
+    n = 500
+    data = [{"time": i / 1000, "max": 10.0 + (900.0 if i == 333 else 0.0), "min": 0.0, "avg": 1.0, "max_element_id": 5}
+            for i in range(n)]
+    data[100]["max"] = None                                   # 값 없는 점은 건너뛴다
+    dr = res.d3plot_result
+    dr.stress[-1] = _parse_series({"part_id": 3, "quantity": "von_mises", "unit": "MPa", "num_points": n,
+                                   "global_max": 910.0, "global_min": 0.0, "time_of_max": data[333]["time"], "data": data})
+    res = _aggregate(res.sim_info, dr, None, 250.0, "case")
+    b = build(res)
+    s = next(x for x in b["series"] if x["part_id"] == 3)
+    assert (s["quantity"], s["stat"], s["unit"], s["n_source"]) == ("von_mises", "max", "MPa", n)
+    assert len(s["t"]) == len(s["v"]) <= SERIES_POINTS + 2
+    assert 910.0 in s["v"] and s["t"][s["v"].index(910.0)] == data[333]["time"]
+    assert s["t"][0] == 0.0 and s["t"][-1] == data[-1]["time"] and None not in s["v"]
+    ranked = [p["part_id"] for p in b["parts"] if p["peak"]["von_mises"]["value"] is not None]
+    assert [x["part_id"] for x in b["series"]] == ranked[:SERIES_PARTS]
+    assert "series" in b["definitions"] and "report.brief.json 의 series" in render_md(b)

@@ -26,6 +26,8 @@ FORMAT_VERSION = 1
 MD_LIMIT = 8192
 TABLE_ROWS = 20
 LIST_ROWS = 15
+SERIES_PARTS = 3      # 솎은 σ_vm 시계열을 싣는 응력 상위 파트 수
+SERIES_POINTS = 24    # 구간 수 = SERIES_POINTS // 2 — 구간마다 최대 · 최소 + 처음 · 끝
 
 #: 단위계 id → 길이 · 시간 단위(단위 검출기 koo_impact_report 의 id)
 _SYSTEM_UNITS = {"SI": ("m", "s"), "ton-mm-s": ("mm", "s"), "g-mm-ms": ("mm", "ms"), "kg-mm-ms": ("mm", "ms"),
@@ -49,6 +51,8 @@ EVENT_DEFINITIONS = {
     "peak_contact_force": "접촉력 최대 — rcforc 인터페이스 힘 크기의 최대(덱 단위 그대로). 묶음 접촉은 뺀다",
     "erosion_start": "침식 시작 — 솔리드가 처음 지워진 상태의 시각(분석기 metadata.erosion)",
 }
+SERIES_DEFINITION = (f"솎은 시계열 — 응력 상위 {SERIES_PARTS}개 파트의 σ_vm 최대(상태마다 파트 요소의 최대)를 "
+                     f"{SERIES_POINTS // 2}구간마다 최대 · 최소를 남겨(처음 · 끝 포함) 줄였다. 피크는 남는다. 원 점 수는 n_source")
 
 
 def _sha256(p: Path) -> str:
@@ -81,6 +85,30 @@ def _binout_cycles(g) -> list[dict]:
     cols = {"t": g.t, "ke": g.kinetic_energy, "ie": g.internal_energy, "te": g.total_energy,
             "hg": g.hourglass_energy, "sl": g.sliding_interface_energy}
     return [{k: float(v[i]) for k, v in cols.items() if i < len(v)} for i in range(len(g.t))]
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _series(result, parts: list, unit: str) -> list[dict]:
+    """응력 상위 파트의 σ_vm 최대 시계열을 피크를 지켜 수십 점으로 — 값 없는 점은 건너뛴다"""
+    import numpy as np
+    from .figures.charts import _extreme_indices
+    by_pid = {s.part_id: s for s in (result.d3plot_result.stress if result.d3plot_result else [])}
+    out = []
+    for q in parts:
+        s = by_pid.get(q["part_id"])
+        if len(out) >= SERIES_PARTS or q["peak"]["von_mises"]["value"] is None or s is None:
+            continue
+        pts = [(d["time"], d["max"]) for d in s.data if _num(d.get("time")) and _num(d.get("max"))]
+        if not pts:
+            continue
+        t, v = (np.array(c, dtype=float) for c in zip(*pts))
+        idx = _extreme_indices(len(v), v, SERIES_POINTS)
+        out.append({"part_id": q["part_id"], "quantity": "von_mises", "stat": "max", "unit": unit,
+                    "t": [float(t[i]) for i in idx], "v": [float(v[i]) for i in idx], "n_source": len(s.data)})
+    return out
 
 
 def _finite(x):
@@ -219,8 +247,11 @@ def build(result, output_dir: Path | None = None) -> dict:
     if ero.get("max_deleted_solids") and ero.get("first_time") is not None:
         events.append({"t": ero["first_time"], "kind": "erosion_start", "state_index": ero.get("first_state")})
     events.sort(key=lambda e: (e["t"], e["kind"], e.get("part_id") or 0))
+    series = _series(result, parts, units["stress"])
     definitions = dict(DEFINITIONS)
     definitions.update({k: v for k, v in EVENT_DEFINITIONS.items() if any(e["kind"] == k for e in events)})
+    if series:
+        definitions["series"] = SERIES_DEFINITION
 
     figures = []
     for f in (getattr(result, "figures", None) or {}).get("figures") or []:
@@ -253,6 +284,7 @@ def build(result, output_dir: Path | None = None) -> dict:
         "key": key,
         "parts": parts,
         "events": events,
+        "series": series,
         "quality": quality,
         "figures": figures,
         "definitions": definitions,
@@ -343,6 +375,8 @@ def _render(b: dict, table_rows: int) -> str:
             else:
                 what = e["kind"]
             L.append(f"- t = {_fmt(e['t'])} — {what}")
+    if b["series"]:
+        L += ["", "## 시계열", f"- 솎은 σ_vm 최대 시계열(파트 {len(b['series'])}개 · 각 {SERIES_POINTS + 2}점 이하)은 report.brief.json 의 series 에 있다"]
     if b["figures"]:
         L += ["", "## 그림"]
         for f in b["figures"][:LIST_ROWS]:
@@ -350,7 +384,8 @@ def _render(b: dict, table_rows: int) -> str:
     L += ["", "## 정의"]
     names = {"von_mises": "σ_vm", "plastic_strain": "ε_p", "max_principal": "σ1", "min_principal": "σ3",
              "displacement": "변위", "acceleration": "가속도", "safety_factor": "안전율",
-             "first_engage": "첫 접촉 맞물림", "peak_contact_force": "접촉력 최대", "erosion_start": "침식 시작"}
+             "first_engage": "첫 접촉 맞물림", "peak_contact_force": "접촉력 최대", "erosion_start": "침식 시작",
+             "series": "솎은 시계열"}
     for key_, text in b["definitions"].items():
         L.append(f"- {names.get(key_, key_)} — {text}")
     if b["source"]:
