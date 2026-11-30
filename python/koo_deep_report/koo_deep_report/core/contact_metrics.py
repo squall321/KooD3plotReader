@@ -86,6 +86,8 @@ class InterfaceMetric:
     src: str | None = None
     dst: str | None = None
     resolved: bool = False
+    #: 카드 키워드(*CONTACT_TIED_… 등) — 묶음과 미끄럼 접촉은 힘의 뜻이 다르다. 키워드를 못 읽으면 빈 문자열.
+    keyword: str = ""
 
 
 def _by_cid(rcforc):
@@ -185,6 +187,7 @@ def build_contact_metrics(binout, contact_map=None, part_names=None) -> dict:
             m.dst = getattr(ms, "node_id", None)
             m.resolved = (getattr(sl, "kind", "") == "part"
                           and getattr(ms, "kind", "") == "part")
+            m.keyword = getattr(ep, "keyword", "") or ""
         mets.append(m)
 
     def _nm(nid):
@@ -205,7 +208,7 @@ def build_contact_metrics(binout, contact_map=None, part_names=None) -> dict:
         "side_used": m.side_used,
         "balance_rel": m.balance_rel,
         "one_sided_record": m.one_sided_record,
-        "src": m.src, "dst": m.dst, "resolved": m.resolved,
+        "src": m.src, "dst": m.dst, "resolved": m.resolved, "keyword": m.keyword,
         "src_name": _nm(m.src), "dst_name": _nm(m.dst),
     } for m in mets]
 

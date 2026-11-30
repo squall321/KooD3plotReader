@@ -24,9 +24,10 @@ class _PartRef:
 
 
 class _Endpoint:
-    def __init__(self, slave, master):
+    def __init__(self, slave, master, keyword=""):
         self.slave = slave
         self.master = master
+        self.keyword = keyword
 
 
 class _CMap:
@@ -139,3 +140,11 @@ def test_blank_part_name_falls_back():
     it = m["interfaces"][0]
     assert it["src_name"] == "A"
     assert it["dst_name"] == "Part_23"
+
+
+def test_card_keyword_is_carried():
+    """묶음(TIED) 접촉과 미끄럼 접촉은 힘의 뜻이 다르다 — 소비자(브리프 사건)가 가르게 카드 키워드를 싣는다. 키워드가 없으면 빈 문자열."""
+    b = _binout([_iface(10, 0, [0.0, 10.0, 0.0, 0.0]), _iface(20, 0, [0.0, 20.0, 0.0, 0.0])])
+    cm = _CMap({10: _Endpoint(_PartRef("part", "1"), _PartRef("part", "2"), "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID")})
+    by = {i["cid"]: i for i in build_contact_metrics(b, cm)["interfaces"]}
+    assert by[10]["keyword"] == "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID" and by[20]["keyword"] == ""
