@@ -1201,3 +1201,12 @@ C++ 렌더 켠 36 · 끈 9 통과. 뷰어는 `.work/gui_build` 에서 빌드만 
   시험 `tests/test_binout_legend.py` 셋(실덱 꼴 재현 · sleout/matsum · legend_ids 없는 옛 binout).
 - **같이 본 것(결함 아님)** — 그 런의 172 · 173 힘은 원 binout 열도 전 구간 0 이다(1 ms 동안 충격은 단일면 171 이 받는데 rcforc 를 안 쓴다). 다른 런(075531)은 172 · 173 에 1189 · 2088.
   matsum 범례는 이 덱에서 lasso 디코딩이 `chr() arg not in range` 로 실패한다(_read_opt 가 이미 흡수 — 2026-07 기록).
+
+## 22. v57 예행에서 (11-30)
+
+- **꾸러미 가정이 틀렸다** — 「DynaAnalysis 는 침식 없는 덱」 으로 두었는데 분석기가 `metadata.erosion` {최대 3, 첫 상태 74, t = 7.474e-05} 를 냈다.
+  lasso `element_solid_is_alive` 로 따로 세어 똑같았다(최대 3 · 첫 상태 74 · t 같음) — 분석기가 맞다. 기대값을 그 값으로 고쳤다. erode7 세트 리포트([sets])의 erosion 키도 같은 이유로 허용.
+- **NaN 비교(a9 지적)** — 꾸러미 비교기는 NaN 을 놓치지 않았다(CSV 는 문자열이 같을 때만 같음, 숫자 → nan 은 정규식에 안 걸려 다름, JSON 숫자 → NaN 도 다름).
+  양쪽 다 NaN 인 JSON 값만 헛「다름」 이 나던 것을 고쳤다(`close` · `cmp_json`).
+- **추가 절** — 범례 밀림(dc0ee05)은 꾸러미 덱에 rcforc 가 없어 본 절이 못 본다. `check_v57_extra.sh`(binout 만 읽음, SIF 안 python)로 충격 덱 두 런의 이름 · 힘 · 키워드와
+  에너지 판정 26개(충격 25 + shield_can)를 판마다 남기고 `cmp_v57_extra.py` 가 키워드 카드(.k 독립 파싱)와 맞댄다. v56 SIF 에서 172 · 173 이름이 틀리게 나오는 것도 확인했다.

@@ -20,7 +20,8 @@
 - [x] 사건 첫 묶음 — 첫 접촉 맞물림(first_engage) · 접촉력 최대 · 침식 시작, 묶음 접촉(TIED · SPOTWELD) 제외, 정의는 사건 있을 때만 · 261b7df
 - [x] 접촉 계측 interfaces[].keyword(8f2c7e6) · 길에 본 결함 binout 범례 이름 밀림(dc0ee05)
 - [x] 실덱 대조 — Test_Impact_A 두 런(힘 없음 · 있음), 키워드 27개 · 사건을 독립 계산과 대조 어긋남 0(`.work/defect_sweep/brief/imp_contact.py`)
-- [ ] 에너지 이상 사건(glstat — 총에너지 표류가 넘는 첫 시각) · 피크 보존 솎기
+- [x] 피크 보존 솎기 — 응력 상위 세 파트 σ_vm 최대 26점 이하(series, 8b8d0f6), 꾸러미 check_brief 가 점마다 원장 대조
+- [ ] 에너지 이상 사건(glstat — 총에너지 표류가 게이트를 넘는 첫 시각) · 반발
 
 ## P4. 캠페인 브리프
 - [ ] sphere · impact · federate 캠페인 한 장 · 런 키로 내려가기
