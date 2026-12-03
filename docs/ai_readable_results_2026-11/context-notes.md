@@ -137,3 +137,14 @@
   tool_builds(2026-10-31 부터, --from-json 은 입력에 있던 것만 옮긴다)도 있어야 ε_p 를 믿는다. 9~10월 정상 산출도 조심 쪽으로 걸린다.
 - **음수 안전망(a9 제안)** — 유효 소성 변형률은 음수가 될 수 없다. 다만 report.json 은 런 · 파트 최대만 실어 지금은 못 쓴다. erode7(진짜 소성 덱)의 ε_p 최소를 재 본 뒤 문턱과 함께 정한다
   (기록상 erode7 은 ε_p 자리가 음수인 재료가 있다).
+
+## 2026-12-03 v58 예행 · 이름 충돌 · Q-NO-PLASTIC 설계
+
+- **v58 예행(어긋남 0)** — impact 고침이 실데이터에 닿았다: --yield-stress 1000 에서 v57 은 Display 파트(2255 MPa, F5_DOE_013) 항복 초과를 놓쳤고 v58 은 소견을 낸다.
+  사용자 폴더 둘(Test_Impact_A · Test_006)에 새로 쓴 파일 없음(find -newer 표시 파일).
+- **이름 충돌(82cc3b7)** — sphere HTML 이 report.html 이라 캠페인 브리프가 report.brief.json 이 되어 런 브리프와 같은 이름이었다. MCP result_brief 가 그 이름으로
+  런 브리프를 찾는다. 캠페인은 <줄기>.campaign_brief.*, brief_query 는 format koo.brief 가 아니면 거절.
+- **Q-NO-PLASTIC 설계(a9 와 맞춤)** — 「ε_p 칸이 뜻이 있나」 는 재료의 성질이다. 1순위 파서 has_plasticity(deep keyword_parser MaterialInfo, 판정 한 곳),
+  2순위 안전망 파트별 ε_p 최소(< 0 이면 그 파트 ε_p 아님). sphere 는 최상위 parts[pid] 에 plastic · strain_min(전 런 최소) 두 숫자(a9 사용자 승인 대기).
+  측정 — 소성 파트(airbag MAT_024 최대 0.27, tshell MAT_024 · JC)는 최소가 정확히 0, 탄성 파트는 음수(erode7 24파트 전부 ELASTIC −13.6~+5.7, tshell 탄성 ±4e-7).
+  캠페인 최소 하나(strain_min_global)는 섞인 덱(tshell)에서 멀쩡한 소성 파트까지 거르므로 버렸다. deep 도 같은 결함 — erode7 deep 브리프의 「최대 ε_p」 가 탄성 파트 칸에서 나온다.
