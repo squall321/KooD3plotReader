@@ -15,6 +15,7 @@
 | `Q-LOAD` | 적재 진단 — 일부 런 · 파트 값이 빠졌거나 제한이 있다(종류별 개수) | 캠페인 | impact report.json `load_issues`(kind · pos_name · msg) |
 | `Q-PARTIAL-LIMIT` | 한계 일부를 못 잰 런 — 그 런의 안전율은 실제보다 클 수 있다(구속하는 한계가 빠졌을 수 있다) | 캠페인(런 수 · 런 키) | sphere `yield_map.evaluate` 의 complete=False |
 | `Q-LEGACY` | 옛 빌드 산출 — 측정으로 읽지 말 것(다시 후처리해 확인) | 캠페인 | sphere report.json 에 peak_plastic_strain 별칭(2026-09-04)이 없다 = 2026-09 무결성 수선 전 빌드. 그 빌드의 ε_p 는 잘못 읽은 값(a9 확인) — 브리프는 ε_p 를 뺀다 |
+| `Q-NO-PLASTIC` | ε_p 를 싣지 않은 파트 — 탄성 · 강체 재료라 정의가 없거나(재료 판정), 관측 최소가 음수라 그 칸이 ε_p 가 아니다 | 런(파트 묶음 part_ids) · 캠페인 | deep keyword_parser MaterialInfo.has_plasticity(False) · 관측 최소 < 0. impact report.json part_plasticity · strain_negative, sphere parts[pid].plastic · strain_min |
 | `Q-TRUNC` | 시계열이 잘려 피크 요소 번호가 없다 — 피크 값 · 시각은 전 상태 기준 그대로 | 파트 | deep `PartSummary.peak_element_reason` 이 「시계열 잘림」(옛 analysis_result.json — 분석기는 63577f5 부터 자르지 않는다). 다른 사유로 요소 번호가 없으면 Q-UNMEASURED |
 
 **앞으로 넣을 것(P2 남은 일)** — `Q-NAN`(비정상 값 — 해석이 산 요소에서 발산한 값, 예: erode7 산 요소 절점 속도 7.6e11 mm/s),

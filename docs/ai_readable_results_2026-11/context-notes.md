@@ -148,3 +148,14 @@
   2순위 안전망 파트별 ε_p 최소(< 0 이면 그 파트 ε_p 아님). sphere 는 최상위 parts[pid] 에 plastic · strain_min(전 런 최소) 두 숫자(a9 사용자 승인 대기).
   측정 — 소성 파트(airbag MAT_024 최대 0.27, tshell MAT_024 · JC)는 최소가 정확히 0, 탄성 파트는 음수(erode7 24파트 전부 ELASTIC −13.6~+5.7, tshell 탄성 ±4e-7).
   캠페인 최소 하나(strain_min_global)는 섞인 덱(tshell)에서 멀쩡한 소성 파트까지 거르므로 버렸다. deep 도 같은 결함 — erode7 deep 브리프의 「최대 ε_p」 가 탄성 파트 칸에서 나온다.
+
+## 2026-12-03 Q-NO-PLASTIC — 탄성 파트의 ε_p 칸
+
+- **뿌리 하나** — sphere 「최대 변형률 123.33」, impact 「최대 ε_p 0.0052」, erode7 브리프 「최대 ε_p」 가 모두 탄성 재료 파트의 ε_p 칸이었다.
+  캠페인 규모 기준 자료(Test_006 1,144런 · Test_Impact_A 25런 · erode7)는 전부 탄성이고, 소성 자료는 작은 판정 덱(airbag · tshell)뿐이다 —
+  **캠페인 도구의 ε_p 경로는 실제 소성 캠페인으로 검증된 적이 없다**(a9 정리). 소성 캠페인이 처음 생기면 그 판은 독립 계산과 대조할 것.
+- **판정 한 곳** — deep keyword_parser `MaterialInfo.has_plasticity` 삼값. False 는 알려진 탄성 · 강체 · 고무 번호만, True 는 소성 계열 번호 · SIGY > 0,
+  None 은 모른다(빼지 않고 관측 음수 안전망). 하중곡선(LCSS)으로만 소성을 정의한 재료는 번호가 목록에 없으면 None 이다(파서가 SIGY 만 읽는다 — a9).
+- **표시 관례(a9)** — 「키가 있으면 아는 것, 없으면 모르는 것」. impact part_plasticity · sphere parts[pid].plastic 은 아는 파트만 싣는다(null 을 쓰면 `if not` 이 모름을 탄성으로 읽는다).
+- **음수 안전망은 파트별** — 캠페인 최소 하나는 섞인 덱에서 멀쩡한 소성 파트까지 거른다(tshell 탄성 ±4e-7). 실측 소성 파트의 최소는 정확히 0.
+- **실데이터** — erode7 24 탄성 전부 뺌 · airbag 소성 25(MAT_024 0.25, Cu 셸 2.16) 남고 탄성 35 뺌 · Test_Impact_A 625쌍 전부 뺌. deep 327 · impact 162 통과.
