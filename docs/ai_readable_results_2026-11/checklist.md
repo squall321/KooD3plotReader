@@ -39,7 +39,7 @@
 - [x] 캠페인 브리프 이름 <줄기>.campaign_brief.*(82cc3b7) — sphere report.html 곁 런 브리프 이름과 충돌, brief_query 는 런 브리프만
 - [x] MCP 도구 셋 — smarttwinmcp-c8 이 KooSlurm b9afc047 로 올림(result_brief · result_query · result_compare, 잡 소유 확인 · realpath 가둠)
 - [x] v58 꾸러미 /data/koopark/Post_v58 — v57 기준 · 로컬 예행 어긋남 0 → 사용자 승인 → push f44f44b..80e6464(a9 셋 포함) → pykoocae-53 에 굽기 요청(12-03)
-- [ ] v58 배포 확인 — `check_v58.sh <새 SIF> v58_head` → `cmp_v58.py v57 v58_head local`
+- [x] v58 배포 확인 — 헤드 SIF(80e6464, 7ee70d82…) `v58_head` 어긋남 0 · 로컬 예행과 같음(12-03). pykoocae 판정 · Drive · 메일 끝. 꾸러미 고침 — cmp 4절이 SIF INFO 줄 대신 결과 줄을 읽게(pykoocae 지적)
 - [x] impact HTML(payload · js) 안전율이 --yield-stress 덮어쓰기를 모르던 것 — yields_for_judgment 하나로(b32a9b4, 로컬 · 다음 묶음). 골든은 js 39자 차이만 확인 뒤 다시 기록
 - [ ] federate 어댑터
 
