@@ -38,7 +38,25 @@ def test_report_json_carries_the_same_judgment(tmp_path):
     from koo_impact_report.report.json_report import save_json
     rep = _report([("A", 1, 1000.0, 50.0), ("B", 1, 10.0, 300.0), ("A", 2, None, 500.0), ("B", 2, None, 20.0)])
     rep.sim_params = {"yield_stress_by_part": {1: 200.0, 2: 200.0}}
+    from koo_impact_report.analyzer import analyze
+    analyze(rep, yield_stress_by_part=rep.sim_params["yield_stress_by_part"])     # CLI 와 같은 길 — 재료 카드 값으로 판정
     save_json(rep, str(tmp_path / "report.json"))
     ex = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["yield_exceedances"]
     assert [(e["pos_id"], e["part_id"]) for e in ex] == [("B", 1), ("A", 2)]
     assert abs(ex[0]["safety_factor"] - 200.0 / 300.0) < 1e-12
+
+
+def test_override_yield_reaches_report_json(tmp_path):
+    """--yield-stress 덮어쓰기는 sim_params(재료 카드 표)가 아니라 analyze 인자로 간다 — report.json 의 판정도 그 값이어야 한다
+    (소견은 덮어쓴 값, report.json 은 재료 카드 값으로 두 판정이 어긋나던 것)."""
+    import json
+    from koo_impact_report.analyzer import analyze
+    from koo_impact_report.report.json_report import save_json
+    rep = _report([("A", 1, 1000.0, 50.0), ("B", 1, 10.0, 300.0)])
+    rep.sim_params = {"yield_stress_by_part": {}}                       # 재료 카드에는 항복이 없다
+    analyze(rep, yield_stress_by_part={1: 200.0})                        # --yield-stress 200
+    save_json(rep, str(tmp_path / "report.json"))
+    d = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert [(e["pos_id"], e["part_id"]) for e in d["yield_exceedances"]] == [("B", 1)]
+    assert d["yield_stress_used"] == {"1": 200.0}
+    assert _yield_findings(rep.findings)

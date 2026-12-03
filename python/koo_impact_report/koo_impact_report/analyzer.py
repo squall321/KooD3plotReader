@@ -785,6 +785,10 @@ def analyze(
     Thresholds are explicit (no implicit unit-dependent defaults). When the
     caller does not supply them, severity findings are simply omitted.
     """
+    # 판정에 쓴 항복값과 그 결과를 report 에 둔다 — report.json 이 소견과 같은 값으로 같은 판정을 싣게
+    # (--yield-stress 덮어쓰기는 sim_params 의 재료 카드 표가 아니라 이 인자로만 온다)
+    report.yield_stress_used = {int(k): float(v) for k, v in (yield_stress_by_part or {}).items() if v}
+    report.yield_exceedances = yield_exceedances(report.results, report.yield_stress_used)
     report.findings = generate_findings(
         report,
         threshold_critical=threshold_critical,

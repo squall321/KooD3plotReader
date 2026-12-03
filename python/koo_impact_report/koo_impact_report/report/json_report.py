@@ -5,7 +5,6 @@ import json
 from enum import Enum
 from pathlib import Path
 
-from ..analyzer import yield_exceedances
 from ..models import ImpactReport
 
 
@@ -75,8 +74,10 @@ def save_json(report: ImpactReport, path: str) -> None:
             for f in report.findings
         ],
         "sim_params": report.sim_params,
-        # 항복 초과 판정 — 소견과 같은 함수(analyzer.yield_exceedances). 캠페인 브리프는 이것을 읽고 다시 셈하지 않는다.
-        "yield_exceedances": yield_exceedances(report.results, (report.sim_params or {}).get("yield_stress_by_part")),
+        # 항복 초과 판정 — 소견과 같은 값(analyze 의 yield_stress_used — 재료 카드 또는 --yield-stress)으로 낸 같은 판정.
+        # 캠페인 브리프는 이것을 읽고 다시 셈하지 않는다.
+        "yield_stress_used": {str(k): v for k, v in sorted((report.yield_stress_used or {}).items())},
+        "yield_exceedances": list(report.yield_exceedances or []),
         "doe_config": report.doe_config,
         # 신뢰 신호 (P5-3): glstat 기반 per-position 감사 + 구조화 로드 진단.
         # 파이프라인 소비자(대시보드/CI)가 HTML 파싱 없이 PASS/FAIL 를 읽는다.
