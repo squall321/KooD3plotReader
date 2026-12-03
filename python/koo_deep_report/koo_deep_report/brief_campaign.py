@@ -55,7 +55,7 @@ DEFINITIONS_IMPACT = {
     "plastic_strain": "유효 소성 변형률 ε_p 의 파트 최대(분석기 strain_history)",
     "displacement": "파트 절점 변위 크기의 최대",
     "distribution": "런 값들의 최소 · 사분위(포함 방식) · 최대 — 값 없는 런은 세지 않는다(n)",
-    "exceed": "파트 항복 응력(sim_params.yield_stress_by_part)을 넘은 파트가 있는 런 — report.json 의 yield_exceedances(리포트와 같은 판정), 안전율 = 항복 / 피크 응력",
+    "exceed": "파트 항복 응력(판정에 쓴 값 yield_stress_used — 재료 카드 또는 --yield-stress)을 넘은 파트가 있는 런 — report.json 의 yield_exceedances(리포트 소견과 같은 판정), 안전율 = 항복 / 피크 응력",
     "solver": "런마다 glstat 에너지 균형 판정(PASS · WARN · FAIL · UNKNOWN) — impact solver_quality",
     "impact_visible": "glstat 창 안에서 운동 에너지가 실제로 변했는가 — false 면 임팩터가 닿지 않았을 가능성",
 }
@@ -172,7 +172,11 @@ def _impact(report: dict) -> dict:
 
     # 항복 초과는 report.json 의 판정(impact analyzer.yield_exceedances)을 그대로 읽는다 — 다시 셈하지 않는다
     exceed = None
-    if not sp.get("yield_stress_by_part"):
+    # 한계 유무는 판정에 실제로 쓴 항복값(yield_stress_used — 재료 카드 또는 --yield-stress)으로 본다. 그 키 전 판은 재료 카드 표
+    used = report.get("yield_stress_used")
+    if used is None:
+        used = sp.get("yield_stress_by_part")
+    if not used:
         flag("Q-NO-LIMIT", [], "파트 항복 응력이 없어 한계를 넘은 런을 세지 않았다")
     elif "yield_exceedances" not in report:
         flag("Q-NO-LIMIT", [], "옛 report.json — 항복 초과 판정(yield_exceedances)이 없어 한계를 넘은 런을 세지 않았다(리포트를 다시 만들 것)")
@@ -180,7 +184,8 @@ def _impact(report: dict) -> dict:
         ex = [e for e in report["yield_exceedances"] or [] if imp_pid is None or int(e.get("part_id", -1)) != imp_pid]
         over = sorted({e["pos_id"] for e in ex})
         low = min(ex, key=lambda e: e["safety_factor"]) if ex else None
-        exceed = {"limit_source": "yield_stress_by_part", "n_cases": len(over), "case_keys": over[:TOP_N],
+        exceed = {"limit_source": "yield_stress_used" if "yield_stress_used" in report else "yield_stress_by_part",
+                  "n_cases": len(over), "case_keys": over[:TOP_N],
                   "min_safety_factor": {"value": low["safety_factor"], "case_key": low["pos_id"], "part_id": low["part_id"]}
                   if low else None}
 

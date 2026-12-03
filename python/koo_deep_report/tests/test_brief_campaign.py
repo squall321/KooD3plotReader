@@ -165,3 +165,13 @@ def test_findings_fold_after_five():
     b = build("impact", r)
     md = render_md(b)
     assert b["n_findings"] == 12 and md.count("[CRITICAL] Part") == 5 and "외 7건" in md
+
+
+def test_limits_follow_the_yields_actually_used():
+    """--yield-stress 덮어쓰기면 재료 카드 표(sim_params)는 비어 있다 — 한계 유무는 report.json 의 yield_stress_used(판정에 쓴 값)로 본다."""
+    ex = [{"pos_id": "F5_DOE_003", "face": "F5", "part_id": 2, "peak_stress": 32.0, "yield_stress": 25.0, "safety_factor": 25.0 / 32.0}]
+    r = _impact(exceed=ex)
+    r["yield_stress_used"] = {"1": 25.0, "2": 25.0}
+    b = build("impact", r)
+    assert b["exceed"]["n_cases"] == 1 and "Q-NO-LIMIT" not in {x["code"] for x in b["quality"]}
+    assert b["exceed"]["limit_source"] == "yield_stress_used"
