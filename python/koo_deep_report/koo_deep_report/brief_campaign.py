@@ -26,8 +26,8 @@ TOP_N = 10
 #: impact 결과 필드 → (브리프 이름, unit_labels 키)
 IMPACT_METRICS = (("peak_stress", "von_mises", "stress"), ("peak_g", "acceleration", "acc"),
                   ("peak_strain", "plastic_strain", "strain"), ("peak_disp", "displacement", "disp"))
-NAMES = {"von_mises": "σ_vm", "acceleration": "가속도", "plastic_strain": "ε_p", "displacement": "변위", "safety_factor": "안전율",
-         "strain_legacy": "변형률(옛 판 — 뜻 미상)"}
+NAMES = {"von_mises": "σ_vm", "acceleration": "가속도", "plastic_strain": "ε_p", "displacement": "변위", "safety_factor": "안전율"}
+FINDINGS_MD = 5   # 마크다운에 싣는 소견 수 — 같은 꼴 소견이 파트 수만큼 반복되면 다른 절을 밀어낸다(a9 검토)
 
 #: sphere 결과 필드(results_summary[].parts[pid]) → (브리프 이름, unit_labels 키)
 SPHERE_METRICS = IMPACT_METRICS
@@ -39,16 +39,14 @@ DEFINITIONS_SPHERE = {
     "von_mises": "파트 von Mises 응력 피크(분석기 응력 이력 — 솔리드 적분점 최대 · 셸 층 최대)",
     "acceleration": "파트 가속도 크기의 피크를 G 로 — 덱 가속도 ÷ g_factor(unit_system). 단위계를 판정하지 못했으면 기본 환산으로 계산한 값이라 틀릴 수 있다",
     "plastic_strain": "유효 소성 변형률 ε_p 의 파트 최대(분석기 strain_history)",
-    "displacement": "파트 절점 변위 크기의 최대",
+    "displacement": "파트 절점 변위 크기의 최대 — 낙하 덱은 전 파트가 강체 이동(낙하 거리)을 공유하므로 변형이 아니라 낙하 거리가 대부분이다",
     "safety_factor": "런의 최소 안전율 — 파트마다 sphere yield_map.evaluate(한계 / 관측 피크, 한계 여럿이면 작은 쪽)를 하고 그 런 파트들의 최소. "
                      "한계 일부를 못 잰 런(complete false)은 실제보다 클 수 있다(구속하는 한계가 빠졌을 수 있다)",
     "distribution": "런 값들의 최소 · 사분위(포함 방식) · 최대 — 값 없는 런은 세지 않는다(n)",
     "ranking": "위험 런 순위 — 한계가 있으면 런의 최소 안전율(작은 순, min_safety_factor), 없으면 런의 최대 σ_vm(큰 순, max_von_mises)",
     "sphere_coverage": "구면 덮음 — report.json 의 비율(0~1)을 백분율로",
 }
-#: 옛 sphere report.json(peak_plastic_strain 별칭 없음)의 peak_strain — 어떤 변형률인지 기록이 없다
-STRAIN_LEGACY_DEFINITION = ("옛 report.json 의 peak_strain — 어떤 변형률인지 기록이 없다(현 판은 유효 소성 변형률이고 peak_plastic_strain 별칭이 "
-                            "함께 실린다). 소성 변형률로 읽지 말 것")
+
 
 DEFINITIONS_IMPACT = {
     "case": "런 하나 = 임팩터 위치 하나(case_key = pos_id). 런 값은 그 런 파트들의 최대 — 임팩터 파트(campaign.impactor.part_id)는 기기 응답이 아니라 뺐다(리포트 HTML 과 같은 규칙)",
@@ -201,6 +199,8 @@ def _impact(report: dict) -> dict:
         "distribution_impact_visible": dist_vis if seen and some_hidden else None, "exceed": exceed, "worst_cases": worst, "quality": quality,
         "findings": [{"severity": f.get("severity"), "title": f.get("title"), "detail": (f.get("detail") or "")[:300],
                       "recommendation": f.get("recommendation")} for f in (report.get("findings") or [])[:TOP_N]],
+        "n_findings": len(report.get("findings") or []),
+        "n_findings_non_info": sum(1 for f in report.get("findings") or [] if f.get("severity") != "INFO"),
         "definitions": DEFINITIONS_IMPACT,
     }
 
@@ -224,10 +224,11 @@ def _sphere(report: dict) -> dict:
             if lim:
                 limits[int(pid_s)] = lim
     runs = report.get("results_summary") or report.get("results") or []
-    # 현 판은 peak_strain 이 유효 소성 변형률일 때 peak_plastic_strain 별칭을 함께 싣는다 — 별칭이 없으면 옛 판, 뜻 미상
+    # peak_plastic_strain 별칭(2026-09-04)이 없는 report.json 은 2026-09 무결성 수선 전 빌드다 — 그 빌드의 ε_p 는 잘못 읽은 값이었다
+    # (a9 확인 12-03: Test_006 옛 CSV [-133.6, 50.9] vs 독립 해석 [-0.0047, 0.0045]). 측정으로 싣지 않는다
     pds = [pd for r in runs for pd in (r.get("parts") or {}).values() if isinstance(pd, dict)]
     legacy = any("peak_strain" in pd for pd in pds) and not any("peak_plastic_strain" in pd for pd in pds)
-    metrics = tuple((f, "strain_legacy" if legacy and f == "peak_strain" else n, u) for f, n, u in SPHERE_METRICS)
+    metrics = tuple(m for m in SPHERE_METRICS if not (legacy and m[0] == "peak_strain"))
     cases: dict[str, dict] = {}
     for r in runs:
         ang = r.get("angle") or {}
@@ -310,6 +311,9 @@ def _sphere(report: dict) -> dict:
     no_vm = [k for k in order if "von_mises" not in cases[k]]
     if no_vm:
         flag("Q-UNMEASURED", no_vm, f"응력 값이 없는 런 {len(no_vm)}/{n_all} — 분포 · 순위에서 빠졌다")
+    if legacy:
+        flag("Q-LEGACY", [], "옛 report.json(peak_plastic_strain 별칭 없음 — 2026-09 분석기 무결성 수선 전 빌드) — 그 빌드의 ε_p 는 잘못 읽은 값이라 "
+             "측정으로 읽지 말 것(Test_006 에서 독립 해석과 여섯 자릿수 어긋남). 핵심 · 분포에서 뺐다. 다른 수치도 다시 후처리해 확인할 것")
 
     sp = report.get("simulation_params") or {}
     return {
@@ -326,7 +330,9 @@ def _sphere(report: dict) -> dict:
         "worst_cases": worst, "quality": quality,
         "findings": [{"severity": f.get("severity"), "title": f.get("title"), "detail": (f.get("detail") or "")[:300],
                       "recommendation": f.get("recommendation")} for f in (report.get("findings") or [])[:TOP_N]],
-        "definitions": {**DEFINITIONS_SPHERE, **({"strain_legacy": STRAIN_LEGACY_DEFINITION} if legacy else {})},
+        "n_findings": len(report.get("findings") or []),
+        "n_findings_non_info": sum(1 for f in report.get("findings") or [] if f.get("severity") != "INFO"),
+        "definitions": DEFINITIONS_SPHERE,
     }
 
 
@@ -442,11 +448,14 @@ def _render(b: dict, rows: int) -> str:
         L.append(f"- `{q['code']}` — {q['message']}{keys}")
     if not b["quality"]:
         L.append("- 표지 없음")
-    if b["findings"]:
+    real = [f for f in b["findings"] if f["severity"] != "INFO"]
+    if real:
         L += ["", "## 소견(리포트)"]
-        for f in b["findings"]:
-            if f["severity"] != "INFO":
-                L.append(f"- [{f['severity']}] {f['title']}" + (f" — {f['recommendation']}" if f["recommendation"] else ""))
+        for f in real[:FINDINGS_MD]:
+            L.append(f"- [{f['severity']}] {f['title']}" + (f" — {f['recommendation']}" if f["recommendation"] else ""))
+        more = b["n_findings_non_info"] - min(len(real), FINDINGS_MD)
+        if more > 0:
+            L.append(f"- 외 {more}건 — report.json findings(브리프 JSON 에는 앞 {TOP_N}건)")
     L += ["", "## 런으로 내려가기",
           ("- 런 키(case_key)는 report.json 의 run_folder(이름표 angle.name), 런 폴더는 test_dir/output/<run_folder>. "
            if kind == "sphere" else "- 런 키(case_key)는 report.json 의 pos_id, 런 폴더는 positions_by_face 의 run_dir. ")

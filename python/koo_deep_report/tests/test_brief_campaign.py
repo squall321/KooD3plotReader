@@ -156,3 +156,12 @@ def test_markdown_flags_noise_rows_and_shared_tags_once():
     r["solver_quality"]["F5_DOE_002"]["summary"]["impact_visible"] = False
     md = render_md(build("impact", r))
     assert "σ_vm · 전체(충격 안 보인 2런 포함)" in md
+
+
+def test_findings_fold_after_five():
+    """a9 검토 — 같은 꼴 소견이 파트 수만큼 반복되면 다른 절을 밀어낸다. 마크다운엔 다섯까지, 나머지는 개수."""
+    r = _impact()
+    r["findings"] = [{"severity": "CRITICAL", "title": f"Part {i}: peak", "detail": "", "recommendation": "확인"} for i in range(12)]
+    b = build("impact", r)
+    md = render_md(b)
+    assert b["n_findings"] == 12 and md.count("[CRITICAL] Part") == 5 and "외 7건" in md

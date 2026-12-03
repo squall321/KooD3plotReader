@@ -45,9 +45,11 @@ def test_old_report_without_units_or_limits():
     assert "Q-UNIT" in q and "Q-NO-LIMIT" in q and b["key"]["safety_factor"] is None
     assert [w["case_key"] for w in b["worst_cases"]][:2] == ["Run_001", "Run_002"]      # 파트 2 가 49 · 48 로 가장 크다
     assert b["worst_cases"][0]["label"] == "P0001" and b["key"]["von_mises"]["value"] == 49.0
-    # 옛 형식의 peak_strain 은 어떤 변형률인지 기록이 없다 — ε_p 로 부르지 않는다
-    assert "plastic_strain" not in b["key"] and b["key"]["strain_legacy"]["value"] == 0.004
-    assert "소성 변형률로 읽지 말 것" in b["definitions"]["strain_legacy"] and "뜻 미상" in render_md(b)
+    # 옛 형식(별칭 없음 = 2026-09 무결성 수선 전 빌드)의 peak_strain 은 잘못 읽은 값이었다(a9 확인: 독립 해석과 여섯 자릿수) — 싣지 않는다
+    assert not {"plastic_strain", "strain_legacy"} & set(b["key"]) and not {"plastic_strain", "strain_legacy"} & set(b["distribution"])
+    q = {x["code"]: x for x in b["quality"]}
+    assert "측정으로 읽지 말 것" in q["Q-LEGACY"]["message"] and "123" not in render_md(b)
+    assert "낙하" in b["definitions"]["displacement"]
     assert b["campaign"]["sphere_coverage"] == 100 and "구면 덮음 100%" in render_md(b)
 
 
