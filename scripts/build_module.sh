@@ -339,6 +339,18 @@ WRAPPER
 chmod +x "${PREFIX}/bin/koo_ontology"
 ok "koo_ontology wrapper → bin/"
 
+# CLI wrapper: koo_brief (deep 산출 폴더 질의 — 브리프 · 원장 읽기 전용, JSON 응답)
+cat > "${PREFIX}/bin/koo_brief" << WRAPPER
+#!/bin/bash
+SCRIPT_DIR="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+MODULE_DIR="\$(cd "\${SCRIPT_DIR}/.." && pwd)"
+export PYTHONPATH="${_KOOPY}:\${PYTHONPATH:-}"
+export KOOD3PLOT_HOME="\${MODULE_DIR}"
+exec python3 -m koo_deep_report.brief_query "\$@"
+WRAPPER
+chmod +x "${PREFIX}/bin/koo_brief"
+ok "koo_brief wrapper → bin/"
+
 # post_analyze orchestration script
 cp "${PROJECT_ROOT}/scripts/post_analyze.sh" "${PREFIX}/bin/post_analyze"
 chmod +x "${PREFIX}/bin/post_analyze"

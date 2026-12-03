@@ -18,6 +18,7 @@ From: ubuntu:22.04
       post_analyze         — Bash orchestrator (unified → sphere|impact → deep, auto-detect by scenario.json)
       koo_dyna_diag        — LS-DYNA d3hsp/glstat/... 오류·성능 진단, HTML/JSON 리포트 (KooDynaDiag)
                              (상류 호환 심볼릭: koodyna → koo_dyna_diag)
+      koo_brief            — deep 산출 폴더 질의(AI 브리프 · 원장 읽기 전용, JSON) — show · parts · part · series · events · compare · worst
 
     Usage:
       apptainer exec SmartTwinPostprocessor.sif unified_analyzer --help
@@ -248,6 +249,8 @@ From: ubuntu:22.04
     /opt/kood3plot/bin/koo_dyna_diag --help >/dev/null
     # 온톨로지 꾸러미 — post_analyze 마지막 단계가 부른다. 어휘가 뽑혀야 모듈이 산 것이다.
     /opt/kood3plot/bin/koo_ontology vocab >/dev/null
+    # 결과 질의 창구 — MCP 도구(result_brief · result_query · result_compare)가 부른다
+    /opt/kood3plot/bin/koo_brief --help >/dev/null
     # 리포트 그림 — deep 기본 산출 · post_analyze 캠페인 단계. 그림 의존성(pyvista · lasso · PIL · Xvfb)이
     # 빠지면 리포트는 나가도 그림만 조용히 빠진다(notes 에만 남는다) — 여기서 막는다.
     /opt/kood3plot/bin/koo_deep_report figures --help >/dev/null
