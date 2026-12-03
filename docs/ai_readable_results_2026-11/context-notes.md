@@ -104,3 +104,16 @@
 - **sphere 차례에 a9 가 미리 준 것** — 런 키는 run_folder(이름표 angle.name), 머리에 unit_system {detected, note}(옛 report.json 은 「단위 미상」),
   안전율은 `koo_sphere_report.yield_map.evaluate` 를 부를 것(complete=False 를 잃지 말 것), sha256 은 실제 읽은 파일(--from-json 이면 _regenerated.json),
   런 고르기 기준은 런의 최소 안전율.
+
+## 2026-12-03 P4 sphere 어댑터 · impact 견본 검토
+
+- **a9 검토(impact 견본)** — 분포 표의 거르지 않은 줄이 노이즈 16런 때문에 「중앙 0.14」 로 거짓말을 한다 → 노이즈 런이 절반을 넘으면 그 줄에 「충격 안 보인 N런 포함」.
+  핵심 네 줄이 모두 FAIL 꼬리표면 꼬리표가 안 보인다 → 공통이면 절 머리에 한 번 굵게.
+- **분담** — 어댑터(`_sphere`)는 여기 파일, sphere `__main__` 의 beside 한 줄과 실자료(Test_006) 검토는 a9. 같은 파일을 둘이 만지지 않는다.
+- **순위 폴백(a9 정정)** — 지금 sphere 자료에는 한계가 없다(Test_006 report.json 에 part_yield_limits · unit_system 없음, Test_005 · 001 은 report.json 없음).
+  한계가 있으면 런의 최소 안전율, 없으면 런의 최대 σ_vm — `campaign.ranking_rule` 로 쓴 규칙을 적는다.
+- **안전율** — `koo_sphere_report.yield_map.evaluate` 를 부른다(기준 von_mises → peak_stress, max_principal → peak_principal_stress). complete=False 는 Q-PARTIAL-LIMIT.
+- **옛 peak_strain** — 현 판은 유효 소성 변형률일 때 peak_plastic_strain 별칭을 함께 싣는다. 별칭이 없는 옛 형식의 peak_strain 은 뜻이 기록돼 있지 않고
+  Test_006 에서 런마다 14~123 이라 ε_p 로 부르지 않고 「변형률(옛 판 — 뜻 미상)」. 뜻은 a9 에 물었다.
+- **sphere_coverage** 는 비율(0~1) — HTML 처럼 백분율로 싣는다.
+- 시험 — deep 317(sphere 시험은 koo_sphere_report 가 경로에 있을 때만 돈다 — importorskip).

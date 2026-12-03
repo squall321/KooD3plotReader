@@ -27,7 +27,9 @@
 - [x] 설계 — report.json 에서만 파생(sha256), 온톨로지처럼 `brief_campaign.beside(kind, json_path, html_path)` 로 HTML 곁 <줄기>.brief.json · .md, 크기는 런 수와 무관(분포 · 상위 N · 품질 코드별 런 수 + 런 키 일부) — a9 에 알림(12-03)
 - [x] impact 어댑터(98b0c6d) · impact CLI 호출 한 줄(1911b24) — 시험 여덟, Test_Impact_A 독립 대조 31곳 0 · md 6.3 KB
 - [x] 길에 본 결함 — impact 항복 초과 소견이 가속도 최대 위치의 응력만 보던 것(9b2b29a), report.json 에 판정 yield_exceedances(8429815)
-- [ ] sphere 어댑터 — a9 와 무엇을 고를지 맞춘 뒤
+- [x] impact 견본 a9 검토 반영(d7ce0e7) — 공통 꼬리표 절 머리 한 번, 노이즈 런 절반 넘으면 전체 줄에 적음
+- [x] sphere 어댑터(c2524a6) — 분담: 어댑터는 여기, sphere __main__ 한 줄 · 실자료 검토는 a9. Test_006(1,144런 옛 형식) 독립 대조 11곳 0
+- [ ] a9 검토 · sphere __main__ 의 beside 한 줄(a9) · 옛 peak_strain 의 뜻(a9 답)
 - [ ] federate 어댑터
 
 ## P5. 질의 창구
