@@ -226,6 +226,19 @@ def main():
                    test_dir=Path(args.test_dir) if args.test_dir else None,
                    yield_map_path=args.yield_map, yield_stress=args.yield_stress)
 
+        # 캠페인 브리프 — HTML 곁에 <줄기>.brief.json · .brief.md.
+        # 온톨로지 꾸러미와 **형제**다. 둘 다 방금 쓴 report.json 에서만 갈라져
+        # 나오고(새 숫자를 만들지 않는다), 소비자가 다르다 — 꾸러미는 DynaForge
+        # 반입, 브리프는 LLM 이 읽는다. 그래서 같은 자리에서 나란히 낸다.
+        # 실패해도 리포트는 그대로다 (brief_campaign.beside 가 예외를 올리지 않는다).
+        try:
+            from koo_deep_report.brief_campaign import beside as brief_beside
+        except ImportError:
+            print("Warning: 캠페인 브리프 모듈(koo_deep_report.brief_campaign)이 없어 건너뜀",
+                  file=sys.stderr)
+        else:
+            brief_beside("sphere", json_path, html_path if "html" in formats else None)
+
     print("Done.")
 
 
