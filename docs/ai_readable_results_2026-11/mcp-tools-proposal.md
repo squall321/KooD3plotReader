@@ -28,15 +28,20 @@
 
 ## 2. 제안 도구 셋
 
-표지는 셋 다 readOnly true · destructive false · idempotent true 다.
+표지는 meta.yaml 의 `read_only: true` 로 붙인다(서버가 readOnly · 비파괴 · 멱등으로 싣는다).
 
-1. **`result_brief`** — 인자는 `{registry_id | work_dir | report_dir, run?}`.
-   - `report_dir` 를 주면 `show` 와 `parts` 를 돌려준다.
-   - 잡을 주면 `resolve_job` → output_dir 아래에서 `report.brief.json` 을 찾는다. 깊이는 5 정도로 제한한다. 잡마다 deep 산출 위치가 다르다 — `Run_*/Output/report/` · `comparison_reports/Run_*/…` 등.
-   - 찾은 뒤에는 세 가지를 돌려준다. 브리프 있는 런 수와 없는 런 수, `worst --by von_mises` 와 `worst --by safety_factor` 상위 N, 그리고 브리프 없는 런은 `job_postprocess mode=deep` 이 필요하다는 안내.
-   - `run` 을 주면 그 런의 `show` 를 돌려준다.
-2. **`result_query`** — 인자는 `{report_dir, command: parts|part|series|events, part_id?, quantity?, points?(4~200)}`. `brief_query` 를 그대로 부른다.
-3. **`result_compare`** — 인자는 `{report_dir_a, report_dir_b}`. `brief_query compare` 를 부른다.
+**폴더는 잡으로만 찾는다.** 정본의 `resolve_job` 은 호출자 본인의 잡만 허락한다.
+도구가 아무 경로나 `report_dir` 로 받으면 이 소유 확인을 건너뛰어 남의 결과를 읽게 되므로, 경로를 직접 받지 않는다.
+- 잡을 `registry_id | work_dir` 로 받아 `resolve_job` 을 통과시킨다.
+- 그 잡의 output_dir 아래에서 `report.brief.json` 을 찾는다. 깊이는 5 까지만 보고, realpath 가 output_dir 안인 것만 쓴다.
+  잡마다 deep 산출 위치가 다르다 — `Run_*/Output/report/` · `comparison_reports/Run_*/…` 등.
+- `run` 은 output_dir 에 대한 상대 경로나 그 안의 Run 폴더 이름이다. 하나로 정해지지 않으면 후보 목록을 돌려준다.
+
+1. **`result_brief`** — 인자는 `{registry_id | work_dir, run?}`.
+   - `run` 이 없으면 세 가지를 돌려준다. 브리프 있는 런 수와 없는 런 수, `worst --by von_mises` 와 `worst --by safety_factor` 상위 N, 그리고 브리프 없는 런은 `job_postprocess mode=deep` 이 필요하다는 안내.
+   - `run` 을 주면 그 런의 `show` 와 `parts` 를 돌려준다.
+2. **`result_query`** — 인자는 `{registry_id | work_dir, run, command: parts|part|series|events, part_id?, quantity?, points?(4~200)}`.
+3. **`result_compare`** — 인자는 `{a: {registry_id | work_dir, run}, b: {registry_id | work_dir, run}}`. 두 쪽 모두 `resolve_job` 을 통과해야 한다.
 
 ## 3. 검증
 
