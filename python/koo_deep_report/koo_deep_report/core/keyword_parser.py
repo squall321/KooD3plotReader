@@ -21,6 +21,14 @@ from typing import Any
 # ---------------------------------------------------------------------------
 # Data models
 # ---------------------------------------------------------------------------
+#: 유효 소성 변형률(ε_p)을 정의하지 않는 재료 번호 — 탄성 · 직교이방 탄성 · 점탄성 · Blatz-Ko · 널 · 강체 · Mooney-Rivlin · Frazer-Nash · Ogden.
+#: 이 재료 파트의 d3plot ε_p 칸은 측정값이 아니다(실측 2026-12-03: erode7 ELASTIC 24파트 −13.6 ~ +5.7, DynaAnalysis −0.046, tshell ±4e-7).
+NON_PLASTIC_MAT_NUMBERS = frozenset({1, 2, 6, 7, 9, 20, 27, 31, 77})
+#: 소성 변형률을 정의하는 재료 번호(항복 응력 SIGY 를 못 읽어도) — 소성 운동 · 열 소성 · 수력 소성 · Johnson-Cook · 거듭제곱 · 구간 선형 ·
+#: 결과력 · Barlat · 3변수 Barlat · 횡등방 탄소성 · 단순 Johnson-Cook · 수정 구간 선형 · 압축 인장
+PLASTIC_MAT_NUMBERS = frozenset({3, 4, 10, 15, 18, 24, 28, 33, 36, 37, 98, 123, 124})
+
+
 @dataclass
 class MaterialInfo:
     """Material properties extracted from *MAT_ card."""
@@ -34,6 +42,20 @@ class MaterialInfo:
     failure_strain: float = 0.0  # FAIL — 0 means not defined
     tangent_modulus: float = 0.0 # ETAN
     title: str = ""              # *MAT_…_TITLE 의 제목 줄 (없으면 빈 문자열)
+
+    @property
+    def has_plasticity(self) -> bool | None:
+        """이 재료가 유효 소성 변형률(ε_p)을 정의하는가 — True · False · None(모른다).
+
+        False 는 알려진 탄성 · 강체 · 고무 번호만, True 는 소성 계열 번호이거나 항복 응력(SIGY)이 있을 때. 그 밖은 None —
+        이름 목록은 언젠가 빈다. 모르면 ε_p 를 빼지 않고 관측 음수 안전망(유효 소성 변형률은 음수가 될 수 없다)에 맡긴다.
+        하중곡선(LCSS)으로만 소성을 정의한 재료(SIGY 0)는 번호가 목록에 없으면 None 이다(파서가 SIGY 만 읽는다).
+        """
+        if self.mat_number in NON_PLASTIC_MAT_NUMBERS:
+            return False
+        if self.mat_number in PLASTIC_MAT_NUMBERS or self.yield_stress > 0:
+            return True
+        return None
 
 
 @dataclass
@@ -57,6 +79,8 @@ class DesignCriteria:
     # Strain-based criterion
     strain_limit: float = 0.002    # default 0.2% (0.002) if not defined
     strain_source: str = "default" # "mat_card" | "manual" | "default"
+    #: 재료가 유효 소성 변형률을 정의하는가(MaterialInfo.has_plasticity) — 재료 정보가 없으면 None
+    has_plasticity: bool | None = None
 
     @property
     def has_stress_limit(self) -> bool:
@@ -111,6 +135,7 @@ class KeywordData:
 
             if mat:
                 dc.mat_type = mat.mat_type
+                dc.has_plasticity = mat.has_plasticity
 
                 # Stress limit from yield stress
                 if mat.yield_stress > 0:
