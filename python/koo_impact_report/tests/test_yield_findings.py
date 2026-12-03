@@ -31,3 +31,14 @@ def test_no_yield_finding_when_every_position_is_below_yield():
     rep = _report([("A", 1, 1000.0, 50.0), ("B", 1, 10.0, 150.0)])
     assert not _yield_findings(generate_findings(rep, yield_stress_by_part={1: 200.0}))
 
+
+def test_report_json_carries_the_same_judgment(tmp_path):
+    """report.json 의 yield_exceedances 는 소견과 같은 함수의 결과 — 캠페인 브리프는 이것을 읽고 다시 셈하지 않는다."""
+    import json
+    from koo_impact_report.report.json_report import save_json
+    rep = _report([("A", 1, 1000.0, 50.0), ("B", 1, 10.0, 300.0), ("A", 2, None, 500.0), ("B", 2, None, 20.0)])
+    rep.sim_params = {"yield_stress_by_part": {1: 200.0, 2: 200.0}}
+    save_json(rep, str(tmp_path / "report.json"))
+    ex = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["yield_exceedances"]
+    assert [(e["pos_id"], e["part_id"]) for e in ex] == [("B", 1), ("A", 2)]
+    assert abs(ex[0]["safety_factor"] - 200.0 / 300.0) < 1e-12
