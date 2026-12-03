@@ -92,3 +92,16 @@ def test_regenerated_old_report_is_still_legacy():
     assert "plastic_strain" not in b["key"] and "tool_builds" in q["Q-LEGACY"]["message"]
     d["tool_builds"] = {"f44f44b": 4}
     assert "plastic_strain" in build("sphere", d)["key"]
+
+
+def test_sphere_plastic_keys_when_present():
+    """sphere report.json 의 parts[pid].plastic(아는 것만 — 키가 없으면 모른다) · strain_min(전 런 최소) — a9 와 맞춘 꼴."""
+    d = _sphere()
+    d["parts"]["1"]["plastic"] = False                               # 파트 1 은 탄성 — ε_p 를 뺀다
+    d["parts"]["2"]["strain_min"] = -0.5                             # 파트 2 는 관측 음수 — 뺀다
+    b = build("sphere", d)
+    assert b["key"].get("plastic_strain") is None and b["distribution"].get("plastic_strain") is None   # 파트 1 · 2 의 ε_p 가 모두 빠져 남는 값이 없다
+    q = {x["code"]: x for x in b["quality"]}
+    assert "탄성" in q["Q-NO-PLASTIC"]["message"] and "음수" in q["Q-NO-PLASTIC"]["message"]
+    d2 = _sphere()                                                   # 키가 없으면 지금과 같다
+    assert "plastic_strain" in build("sphere", d2)["key"] and "Q-NO-PLASTIC" not in {x["code"] for x in build("sphere", d2)["quality"]}

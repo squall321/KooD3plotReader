@@ -170,6 +170,15 @@ def _impact(report: dict) -> dict:
         flag("Q-UNMEASURED", no_vm, f"응력 값이 없는 런 {len(no_vm)}/{n_all} — 분포 · 순위에서 빠졌다")
     if not sp.get("units"):
         flag("Q-UNIT", [], "단위계를 판정하지 못했다 — 값은 덱 단위 그대로다(MPa · mm 로 단정하지 말 것)")
+    # ε_p 를 싣지 않은 까닭 — 적재기의 재료 판정(part_plasticity — 아는 파트만)과 관측 음수 쌍(strain_negative). 옛 report.json 은 키가 없어 말하지 않는다
+    elastic = sorted(int(k) for k, v in (report.get("part_plasticity") or {}).items()
+                     if v is False and (imp_pid is None or int(k) != imp_pid))
+    neg = [x for x in report.get("strain_negative") or [] if imp_pid is None or int(x[1]) != imp_pid]
+    if elastic or neg:
+        msg = ([f"탄성 · 강체 재료 파트 {len(elastic)}개(파트 {', '.join(map(str, elastic[:10]))}{' …' if len(elastic) > 10 else ''})"
+                " — 유효 소성 변형률이 정의되지 않아 ε_p 를 싣지 않았다"] if elastic else []) \
+            + ([f"관측 ε_p 음수 {len(neg)}쌍(위치 × 파트) — 유효 소성 변형률은 음수가 될 수 없어 그 칸은 ε_p 가 아니다(싣지 않았다)"] if neg else [])
+        flag("Q-NO-PLASTIC", sorted({str(x[0]) for x in neg}), "; ".join(msg), part_ids=elastic, n_negative=len(neg))
 
     # 항복 초과는 report.json 의 판정(impact analyzer.yield_exceedances)을 그대로 읽는다 — 다시 셈하지 않는다
     exceed = None
@@ -239,6 +248,14 @@ def _sphere(report: dict) -> dict:
     no_builds = has_strain and not report.get("tool_builds")
     legacy = no_alias or no_builds
     metrics = tuple(m for m in SPHERE_METRICS if not (legacy and m[0] == "peak_strain"))
+    # ε_p 가 뜻이 있나 — 최상위 parts[pid] 의 plastic(아는 것만 — 키가 없으면 모른다) · strain_min(전 런 최소, 음수면 ε_p 아님). a9 와 맞춘 꼴
+    no_plastic: dict[int, str] = {}
+    for k, v in (report.get("parts") or {}).items():
+        v = v if isinstance(v, dict) else {}
+        if v.get("plastic") is False:
+            no_plastic[int(k)] = "elastic"
+        elif _num(v.get("strain_min")) and v["strain_min"] < 0:
+            no_plastic[int(k)] = "negative"
     cases: dict[str, dict] = {}
     for r in runs:
         ang = r.get("angle") or {}
@@ -251,6 +268,8 @@ def _sphere(report: dict) -> dict:
             pid, pd = int(pid_s), pd or {}
             for field, name, _ in metrics:
                 v = pd.get(field)
+                if field == "peak_strain" and pid in no_plastic:
+                    continue
                 if _num(v) and (name not in c or v > c[name][0]):
                     c[name] = (float(v), pid)
             if pid in limits:
@@ -321,6 +340,13 @@ def _sphere(report: dict) -> dict:
     no_vm = [k for k in order if "von_mises" not in cases[k]]
     if no_vm:
         flag("Q-UNMEASURED", no_vm, f"응력 값이 없는 런 {len(no_vm)}/{n_all} — 분포 · 순위에서 빠졌다")
+    el = sorted(p for p, w in no_plastic.items() if w == "elastic")
+    ng = sorted(p for p, w in no_plastic.items() if w == "negative")
+    if el or ng:
+        flag("Q-NO-PLASTIC", [], "; ".join(
+            ([f"탄성 · 강체 재료 파트 {len(el)}개(파트 {', '.join(map(str, el[:10]))}) — 유효 소성 변형률이 정의되지 않아 ε_p 를 싣지 않았다"] if el else [])
+            + ([f"관측 ε_p 최소가 음수인 파트 {len(ng)}개(파트 {', '.join(map(str, ng[:10]))}) — 그 칸은 ε_p 가 아니라 싣지 않았다"] if ng else [])),
+            part_ids=sorted(no_plastic))
     if no_alias:
         flag("Q-LEGACY", [], "옛 report.json(peak_plastic_strain 별칭 없음 — 2026-09 분석기 무결성 수선 전 빌드) — 그 빌드의 ε_p 는 잘못 읽은 값이라 "
              "측정으로 읽지 말 것(Test_006 에서 독립 해석과 여섯 자릿수 어긋남). 핵심 · 분포에서 뺐다. 다른 수치도 다시 후처리해 확인할 것")

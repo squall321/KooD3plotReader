@@ -179,3 +179,18 @@ def test_limits_follow_the_yields_actually_used():
     b = build("impact", r)
     assert b["exceed"]["n_cases"] == 1 and "Q-NO-LIMIT" not in {x["code"] for x in b["quality"]}
     assert b["exceed"]["limit_source"] == "yield_stress_used"
+
+
+def test_no_plastic_from_report_json():
+    """impact report.json 의 part_plasticity(탄성 파트) · strain_negative 로 Q-NO-PLASTIC — 그 파트의 ε_p 는 이미 null 이다."""
+    r = _impact()
+    for x in r["results"]:
+        if x["part_id"] == 1:
+            x["peak_strain"] = None                                  # 적재기가 탄성 파트의 ε_p 를 뺐다
+    r["part_plasticity"] = {"1": False, "2": True}
+    r["strain_negative"] = [["F5_DOE_003", 2]]
+    b = build("impact", r)
+    q = {x["code"]: x for x in b["quality"]}
+    assert "탄성" in q["Q-NO-PLASTIC"]["message"] and "1" in q["Q-NO-PLASTIC"]["message"] and "음수 1쌍" in q["Q-NO-PLASTIC"]["message"]
+    old = _impact()                                                   # 옛 report.json — 키가 없으면 말하지 않는다
+    assert "Q-NO-PLASTIC" not in {x["code"] for x in build("impact", old)["quality"]}
