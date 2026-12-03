@@ -78,6 +78,9 @@ def save_json(report: ImpactReport, path: str) -> None:
         # 캠페인 브리프는 이것을 읽고 다시 셈하지 않는다.
         "yield_stress_used": {str(k): v for k, v in sorted((report.yield_stress_used or {}).items())},
         "yield_exceedances": list(report.yield_exceedances or []),
+        # ε_p 를 싣지 않은 까닭 — 재료 판정(아는 파트만, 키가 없으면 모른다) · 관측 음수 쌍
+        "part_plasticity": {str(k): v for k, v in sorted((report.part_plasticity or {}).items())},
+        "strain_negative": list(report.strain_negative or []),
         "doe_config": report.doe_config,
         # 신뢰 신호 (P5-3): glstat 기반 per-position 감사 + 구조화 로드 진단.
         # 파이프라인 소비자(대시보드/CI)가 HTML 파싱 없이 PASS/FAIL 를 읽는다.

@@ -1436,6 +1436,8 @@ def _extract_part_stress_strain(d3plot_result) -> dict[int, dict]:
         rec = out.setdefault(int(pid), {})
         gm = getattr(s, "global_max", None)
         rec["peak_strain"] = float(gm) if gm is not None else None   # 전 구간 미계측 — 값 없음
+        gmin = getattr(s, "global_min", None)
+        rec["strain_min"] = float(gmin) if gmin is not None else None   # 음수면 그 칸은 ε_p 가 아니다(_plastic_strain_or_none)
         if n_states > 0 and len(sn_t) < n_states:
             # 잘렸다 — 응력과 같이 전해상도 CSV 로 되읽는다. '변형률 CSV 는
             # 소수 6자리 고정이라 대체 불가' 라던 옛 근거는 fce37bf 가
@@ -1969,6 +1971,14 @@ def load_single_d3plot_report(
 
     results: list[PairResult] = []
     _no_motion: list[int] = []
+    # 재료가 ε_p 를 정의하나 — deep keyword_parser 의 판정(has_plasticity) 하나를 쓴다. 아는 파트만(True · False), 모르면 키가 없다
+    part_plasticity: dict[int, bool] = {}
+    for _pid, _part in ((kw_data.parts if kw_data else {}) or {}).items():
+        _mat = kw_data.materials.get(_part.mid)
+        _hp = getattr(_mat, "has_plasticity", None) if _mat is not None else None
+        if _hp is not None:
+            part_plasticity[int(_pid)] = bool(_hp)
+    strain_negative: list[list] = []
     for p in parts:
         pm = motions.get(p.part_id)
         ss = stress_strain.get(p.part_id, {})
@@ -1982,6 +1992,9 @@ def load_single_d3plot_report(
         peak_stress = float(peak_stress) if peak_stress is not None else None
         peak_strain = ss.get("peak_strain")
         peak_strain = float(peak_strain) if peak_strain is not None else None
+        peak_strain, _why = _plastic_strain_or_none(peak_strain, ss.get("strain_min"), part_plasticity.get(p.part_id))
+        if _why == "negative":
+            strain_negative.append([pos.pos_id, p.part_id])
         peak_ie = None
         if matsum and p.part_id in matsum.part_ids:
             _idx = matsum.part_ids.index(p.part_id)
@@ -2139,6 +2152,8 @@ def load_single_d3plot_report(
         load_issues=load_issues,
         solver_quality=solver_quality,
         energy_flows=energy_flows,
+        part_plasticity=part_plasticity,
+        strain_negative=strain_negative,
     )
 
 
@@ -2593,6 +2608,22 @@ def _cache_save(test_dir: Path, pos_name: str, fp: str, sub) -> None:
         pass
 
 
+def _plastic_strain_or_none(peak_strain, strain_min, plastic):
+    """ε_p 를 실을지 — (값, 사유). 사유는 "elastic" · "negative" · "".
+
+    탄성 · 강체 재료(plastic False — deep keyword_parser MaterialInfo.has_plasticity)면 d3plot 의 ε_p 칸은 측정값이 아니다.
+    재료를 몰라도(None) 관측 최소가 음수면 그 칸은 ε_p 가 아니다(유효 소성 변형률은 음수가 될 수 없다 — 실측 소성 파트 최소는 정확히 0).
+    deep 의 파트 요약과 같은 규칙이다.
+    """
+    if peak_strain is None:
+        return None, ""
+    if plastic is False:
+        return None, "elastic"
+    if strain_min is not None and strain_min < 0:
+        return None, "negative"
+    return peak_strain, ""
+
+
 def _load_one_run_subreport(args: tuple) -> ImpactReport | None:
     """Worker: load one Test_Impact_A run as a 1-position ImpactReport.
 
@@ -2786,6 +2817,7 @@ def load_partial_impact_doe_report(
     part_motions: dict[tuple[str, int], PartMotion] = {}
     doe_solver_quality: dict[str, dict] = {}
     doe_energy_flows: dict[str, EnergyFlow] = {}
+    doe_strain_negative: list[list] = []
     yield_stress_by_part: dict[int, float] = {}
     sample_sim_params: dict = {}
     seen_pos_ids: set[str] = set()
@@ -2865,6 +2897,10 @@ def load_partial_impact_doe_report(
         # 에너지 흐름도 동일하게 pos_id re-key (워커 generic → 정식 pos_id)
         if sub.energy_flows:
             doe_energy_flows[pos_id] = next(iter(sub.energy_flows.values()))
+
+        # ε_p 를 관측 음수로 뺀 (위치 × 파트) — 정식 pos_id 로
+        for _sub_pos, _pid in (getattr(sub, "strain_negative", None) or []):
+            doe_strain_negative.append([pos_id, _pid])
 
         for p in sub.parts:
             parts_by_id.setdefault(p.part_id, p)
@@ -3032,4 +3068,6 @@ def load_partial_impact_doe_report(
         load_issues=doe_load_issues,
         solver_quality=doe_solver_quality,
         energy_flows=doe_energy_flows,
+        part_plasticity=dict(getattr(seed_sub, "part_plasticity", {}) or {}) if seed_sub is not None else {},
+        strain_negative=doe_strain_negative,
     )

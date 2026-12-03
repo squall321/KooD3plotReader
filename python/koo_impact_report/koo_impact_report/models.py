@@ -425,6 +425,10 @@ class ImpactReport:
     yield_stress_used: dict[int, float] = field(default_factory=dict)
     #: 그 값으로 낸 항복 초과 판정(analyzer.yield_exceedances) — 소견과 report.json 이 같은 판정을 쓴다
     yield_exceedances: list[dict] = field(default_factory=list)
+    #: 파트 재료가 ε_p 를 정의하나(deep keyword_parser has_plasticity) — 아는 파트만. False 면 그 파트의 peak_strain 은 None
+    part_plasticity: dict[int, bool] = field(default_factory=dict)
+    #: 관측 ε_p 최소가 음수라 peak_strain 을 뺀 (pos_id, part_id) — 그 칸은 ε_p 가 아니다
+    strain_negative: list[list] = field(default_factory=list)
     # per-position solver_quality 감사 결과 (audit_run() dict), pos_id 키.
     # DOE 워커가 병렬로 채운다 — 비어 있으면 payload 가 직렬 fallback 감사
     # (face-tree 경로 등)를 수행한다 (SOTA P2-4).
