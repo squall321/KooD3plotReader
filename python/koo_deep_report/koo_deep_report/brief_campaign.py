@@ -26,7 +26,29 @@ TOP_N = 10
 #: impact 결과 필드 → (브리프 이름, unit_labels 키)
 IMPACT_METRICS = (("peak_stress", "von_mises", "stress"), ("peak_g", "acceleration", "acc"),
                   ("peak_strain", "plastic_strain", "strain"), ("peak_disp", "displacement", "disp"))
-NAMES = {"von_mises": "σ_vm", "acceleration": "가속도", "plastic_strain": "ε_p", "displacement": "변위"}
+NAMES = {"von_mises": "σ_vm", "acceleration": "가속도", "plastic_strain": "ε_p", "displacement": "변위", "safety_factor": "안전율",
+         "strain_legacy": "변형률(옛 판 — 뜻 미상)"}
+
+#: sphere 결과 필드(results_summary[].parts[pid]) → (브리프 이름, unit_labels 키)
+SPHERE_METRICS = IMPACT_METRICS
+#: sphere 한계 기준(yield_map) → 런 파트 항목의 관측 피크 키(sphere report/json_report 가 쓰는 이름)
+SPHERE_CRITERIA = {"von_mises": "peak_stress", "max_principal": "peak_principal_stress"}
+
+DEFINITIONS_SPHERE = {
+    "case": "런 하나 = 낙하 방향 하나(case_key = run_folder, 이름표 angle.name). 런 값은 그 런 파트들의 최대",
+    "von_mises": "파트 von Mises 응력 피크(분석기 응력 이력 — 솔리드 적분점 최대 · 셸 층 최대)",
+    "acceleration": "파트 가속도 크기의 피크를 G 로 — 덱 가속도 ÷ g_factor(unit_system). 단위계를 판정하지 못했으면 기본 환산으로 계산한 값이라 틀릴 수 있다",
+    "plastic_strain": "유효 소성 변형률 ε_p 의 파트 최대(분석기 strain_history)",
+    "displacement": "파트 절점 변위 크기의 최대",
+    "safety_factor": "런의 최소 안전율 — 파트마다 sphere yield_map.evaluate(한계 / 관측 피크, 한계 여럿이면 작은 쪽)를 하고 그 런 파트들의 최소. "
+                     "한계 일부를 못 잰 런(complete false)은 실제보다 클 수 있다(구속하는 한계가 빠졌을 수 있다)",
+    "distribution": "런 값들의 최소 · 사분위(포함 방식) · 최대 — 값 없는 런은 세지 않는다(n)",
+    "ranking": "위험 런 순위 — 한계가 있으면 런의 최소 안전율(작은 순, min_safety_factor), 없으면 런의 최대 σ_vm(큰 순, max_von_mises)",
+    "sphere_coverage": "구면 덮음 — report.json 의 비율(0~1)을 백분율로",
+}
+#: 옛 sphere report.json(peak_plastic_strain 별칭 없음)의 peak_strain — 어떤 변형률인지 기록이 없다
+STRAIN_LEGACY_DEFINITION = ("옛 report.json 의 peak_strain — 어떤 변형률인지 기록이 없다(현 판은 유효 소성 변형률이고 peak_plastic_strain 별칭이 "
+                            "함께 실린다). 소성 변형률로 읽지 말 것")
 
 DEFINITIONS_IMPACT = {
     "case": "런 하나 = 임팩터 위치 하나(case_key = pos_id). 런 값은 그 런 파트들의 최대 — 임팩터 파트(campaign.impactor.part_id)는 기기 응답이 아니라 뺐다(리포트 HTML 과 같은 규칙)",
@@ -183,11 +205,137 @@ def _impact(report: dict) -> dict:
     }
 
 
+def _sphere(report: dict) -> dict:
+    us = report.get("unit_system") if isinstance(report.get("unit_system"), dict) else None
+    detected = bool(us and us.get("detected"))
+    labels = dict(report.get("unit_labels") or {}) if detected else {}
+    if "strain" in labels and not labels["strain"]:
+        labels["strain"] = "-"
+    note = (us or {}).get("note") or ("" if us else "이 report.json 에는 단위계 기록이 없다(그 기능보다 먼저 만든 산출물) — 단위 미상, "
+                                                   "가속도(G)는 기본 환산으로 계산한 값일 수 있다")
+    names = {int(k): (v or {}).get("part_name", "") for k, v in (report.get("parts") or {}).items()}
+    limits = {}
+    if report.get("part_yield_limits"):
+        # 안전율은 sphere 의 판정 함수로 — 공식을 복제하지 않는다(a9). complete=False 를 잃지 않는다
+        from koo_sphere_report.yield_map import YieldLimit, evaluate
+        for pid_s, ls in report["part_yield_limits"].items():
+            lim = [YieldLimit(float(x["value"]), str(x.get("criterion") or "von_mises"), str(x.get("source") or ""))
+                   for x in ls or [] if isinstance(x, dict) and "value" in x]
+            if lim:
+                limits[int(pid_s)] = lim
+    runs = report.get("results_summary") or report.get("results") or []
+    # 현 판은 peak_strain 이 유효 소성 변형률일 때 peak_plastic_strain 별칭을 함께 싣는다 — 별칭이 없으면 옛 판, 뜻 미상
+    pds = [pd for r in runs for pd in (r.get("parts") or {}).values() if isinstance(pd, dict)]
+    legacy = any("peak_strain" in pd for pd in pds) and not any("peak_plastic_strain" in pd for pd in pds)
+    metrics = tuple((f, "strain_legacy" if legacy and f == "peak_strain" else n, u) for f, n, u in SPHERE_METRICS)
+    cases: dict[str, dict] = {}
+    for r in runs:
+        ang = r.get("angle") or {}
+        k = r.get("run_folder") or ang.get("name")
+        if not k:
+            continue
+        c = {"label": ang.get("name") or "", "roll": ang.get("roll"), "pitch": ang.get("pitch"), "yaw": ang.get("yaw"),
+             "category": ang.get("category")}
+        for pid_s, pd in (r.get("parts") or {}).items():
+            pid, pd = int(pid_s), pd or {}
+            for field, name, _ in metrics:
+                v = pd.get(field)
+                if _num(v) and (name not in c or v > c[name][0]):
+                    c[name] = (float(v), pid)
+            if pid in limits:
+                v = evaluate(limits[pid], {crit: pd.get(fk) for crit, fk in SPHERE_CRITERIA.items()})
+                if not v.complete:
+                    c["incomplete"] = True
+                if v.sf is not None and ("sf" not in c or v.sf < c["sf"][0]):
+                    c["sf"] = (v.sf, pid)
+        cases[k] = c
+    order = sorted(cases)
+    n_all = int(report.get("total_runs") or len(runs))
+    where = lambda k: {"case_key": k, "label": cases[k]["label"], "roll": cases[k]["roll"],  # noqa: E731
+                       "pitch": cases[k]["pitch"], "yaw": cases[k]["yaw"]}
+
+    key, dist = {}, {}
+    for _, name, ukey in metrics:
+        have = [k for k in order if name in cases[k]]
+        dist[name] = _quartiles([cases[k][name][0] for k in have])
+        if have:
+            k = max(have, key=lambda x: cases[x][name][0])
+            v, pid = cases[k][name]
+            key[name] = {"value": v, "unit": labels.get(ukey, "덱 단위") if ukey != "acc" else labels.get("acc", "G(환산 미상)"),
+                         **where(k), "part_id": pid, "part_name": names.get(pid, "")}
+        else:
+            key[name] = None
+    with_sf = [k for k in order if "sf" in cases[k]]
+    dist["safety_factor"] = _quartiles([cases[k]["sf"][0] for k in with_sf])
+    if with_sf:
+        k = min(with_sf, key=lambda x: cases[x]["sf"][0])
+        key["safety_factor"] = {"value": cases[k]["sf"][0], **where(k), "part_id": cases[k]["sf"][1],
+                                "part_name": names.get(cases[k]["sf"][1], ""), "complete": not cases[k].get("incomplete")}
+    else:
+        key["safety_factor"] = None
+
+    rule = "min_safety_factor" if with_sf else "max_von_mises"
+    rest = sorted((k for k in order if k not in with_sf and "von_mises" in cases[k]), key=lambda k: -cases[k]["von_mises"][0])
+    ranked = sorted(with_sf, key=lambda k: cases[k]["sf"][0]) + rest if with_sf else rest
+    test_dir = Path(str(report.get("test_dir") or ""))
+    worst = []
+    for k in ranked[:TOP_N]:
+        c = cases[k]
+        run_dir = next((str(d) for d in (test_dir / "output" / k, test_dir / k) if str(test_dir) and d.is_dir()), None)
+        worst.append({**where(k), "category": c["category"],
+                      "von_mises": {"value": c["von_mises"][0], "part_id": c["von_mises"][1]} if "von_mises" in c else None,
+                      "acceleration": c["acceleration"][0] if "acceleration" in c else None,
+                      "safety_factor": {"value": c["sf"][0], "part_id": c["sf"][1], "complete": not c.get("incomplete")}
+                      if "sf" in c else None,
+                      "run_dir": run_dir, "run_brief": _run_brief(run_dir)})
+
+    quality: list[dict] = []
+
+    def flag(code, keys, message, **extra):
+        quality.append({"code": code, "n_cases": len(keys), "case_keys": keys[:TOP_N], "message": message, **extra})
+
+    if not detected:
+        flag("Q-UNIT", [], f"단위계를 판정하지 못했다 — 값은 덱 단위 그대로다(MPa · mm 로 단정하지 말 것). {note}".strip())
+    if not limits:
+        flag("Q-NO-LIMIT", [], "파트 한계(part_yield_limits)가 없어 안전율을 내지 않았다 — 위험 런 순위는 런의 최대 σ_vm")
+    part = [k for k in order if cases[k].get("incomplete")]
+    if part:
+        flag("Q-PARTIAL-LIMIT", part, f"한계 일부를 못 잰 런 {len(part)}/{n_all} — 그 런의 안전율은 실제보다 클 수 있다(구속하는 한계가 빠졌을 수 있다)")
+    failed = report.get("failed_runs")
+    n_failed = len(failed) if isinstance(failed, list) else int(failed or 0)
+    drops = report.get("drop_reasons") or {}
+    if n_failed or drops:
+        flag("Q-LOAD", [], f"적재에서 빠진 런 {n_failed}" + (" — " + " · ".join(f"{k} {v}" for k, v in sorted(drops.items())) if drops else "")
+             + " — 그 런은 통계에 없다", n_failed=n_failed, kinds=dict(drops))
+    no_vm = [k for k in order if "von_mises" not in cases[k]]
+    if no_vm:
+        flag("Q-UNMEASURED", no_vm, f"응력 값이 없는 런 {len(no_vm)}/{n_all} — 분포 · 순위에서 빠졌다")
+
+    sp = report.get("simulation_params") or {}
+    return {
+        "campaign": {"kind": "sphere", "project": report.get("project_name", ""), "doe": report.get("doe_strategy") or "",
+                     "n_cases": n_all, "n_cases_with_results": len(cases), "n_failed": n_failed,
+                     "angular_spacing_deg": report.get("angular_spacing_deg"),
+                     "sphere_coverage": report["sphere_coverage"] * 100 if _num(report.get("sphere_coverage")) else None,
+                     "drop_height": sp.get("drop_height"), "t_final": sp.get("t_final"), "ranking_rule": rule,
+                     "units": {"system": (us or {}).get("id") or "", "detected": detected, "note": note,
+                               "g_factor": (us or {}).get("g_factor"),
+                               **{x: labels.get(x, "덱 단위") for x in ("stress", "disp")},
+                               "acc": labels.get("acc", "G(환산 미상)")}},
+        "key": key, "distribution": dist, "distribution_impact_visible": None, "exceed": None,
+        "worst_cases": worst, "quality": quality,
+        "findings": [{"severity": f.get("severity"), "title": f.get("title"), "detail": (f.get("detail") or "")[:300],
+                      "recommendation": f.get("recommendation")} for f in (report.get("findings") or [])[:TOP_N]],
+        "definitions": {**DEFINITIONS_SPHERE, **({"strain_legacy": STRAIN_LEGACY_DEFINITION} if legacy else {})},
+    }
+
+
 def build(kind: str, report: dict, report_path=None, html_path=None) -> dict:
     """리포트 JSON dict 로 캠페인 브리프를 짓는다. 경로를 주면 그 파일들의 sha256 을 출처로 싣는다."""
-    if kind != "impact":
+    adapters = {"impact": _impact, "sphere": _sphere}
+    if kind not in adapters:
         raise ValueError(f"캠페인 브리프 어댑터가 없는 종류 {kind!r}")
-    body = _impact(report)
+    body = adapters[kind](report)
     source = {}
     for k, p in (("report", report_path), ("html", html_path)):
         if p is not None and Path(p).is_file():
@@ -205,29 +353,53 @@ def render_md(b: dict, rows: int = TOP_N) -> str:
         rows -= 2
 
 
+def _where(x: dict, kind: str) -> str:
+    """런 위치 표기 — impact 는 (x, y), sphere 는 방향 이름 · roll · pitch · yaw"""
+    if kind == "sphere":
+        return f"방향 {x.get('label') or '—'} roll {_fmt(x.get('roll'))} pitch {_fmt(x.get('pitch'))} yaw {_fmt(x.get('yaw'))}"
+    return f"x {_fmt(x.get('x'))}, y {_fmt(x.get('y'))}"
+
+
 def _render(b: dict, rows: int) -> str:
     c, u = b["campaign"], b["campaign"]["units"]
-    imp = c["impactor"]
-    L = [f"# 캠페인 브리프 — {c['kind']} {c['project']}", "",
-         f"- DOE {c['doe'] or '—'} · 런 {c['n_cases']}(결과 있는 런 {c['n_cases_with_results']}) · 면 {', '.join(c['faces']) or '—'}",
-         f"- 임팩터 {imp['type'] or '—'} 반지름 {_fmt(imp['radius'])} {u['disp']} · 질량 {_fmt(imp['mass'])} {u['mass']} · 속력 {_fmt(imp['speed'])} {u['disp']}/{u['time']}",
-         f"- 단위계 {u['system'] or '미검출'} — 응력 {u.get('stress') or '—'} · 가속도 {u.get('acc') or '—'} · 변위 {u.get('disp') or '—'} · 끝 시각 {_fmt(c['t_final'])}",
-         "", "## 핵심 — 런 전체의 최대"]
+    kind = c["kind"]
+    L = [f"# 캠페인 브리프 — {kind} {c['project']}", ""]
+    if kind == "sphere":
+        L += [f"- DOE {c['doe'] or '—'} · 런 {c['n_cases']}(결과 있는 런 {c['n_cases_with_results']}) · 각도 간격 {_fmt(c['angular_spacing_deg'])}° · "
+              f"구면 덮음 {_fmt(c['sphere_coverage'])}% · 낙하 높이 {_fmt(c['drop_height'])}",
+              f"- 단위계 {u['system'] or '미상'}({'판정됨' if u['detected'] else '판정 못 함'}) — 응력 {u['stress']} · 가속도 {u['acc']} · 변위 {u['disp']} · 끝 시각 {_fmt(c['t_final'])}"]
+        if u["note"]:
+            L.append(f"- 단위 메모 — {u['note']}")
+        L.append(f"- 위험 런 순위 규칙 {c['ranking_rule']} — "
+                 + ("런의 최소 안전율(작은 순)" if c["ranking_rule"] == "min_safety_factor" else "한계가 없어 런의 최대 σ_vm(큰 순)"))
+    else:
+        imp = c["impactor"]
+        L += [f"- DOE {c['doe'] or '—'} · 런 {c['n_cases']}(결과 있는 런 {c['n_cases_with_results']}) · 면 {', '.join(c['faces']) or '—'}",
+              f"- 임팩터 {imp['type'] or '—'} 반지름 {_fmt(imp['radius'])} {u['disp']} · 질량 {_fmt(imp['mass'])} {u['mass']} · 속력 {_fmt(imp['speed'])} {u['disp']}/{u['time']}",
+              f"- 단위계 {u['system'] or '미검출'} — 응력 {u.get('stress') or '—'} · 가속도 {u.get('acc') or '—'} · 변위 {u.get('disp') or '—'} · 끝 시각 {_fmt(c['t_final'])}"]
+    L += ["", "## 핵심 — 런 전체의 최대"]
     # 런 품질 꼬리표 — 핵심 줄이 모두 같은 꼬리표면 절 머리에 한 번만 굵게(줄마다 붙이면 눈에 안 들어온다 — a9 검토)
-    marks = {name: ((k["solver"] if k["solver"] in ("FAIL", "WARN") else None), k["impact_visible"] is False)
-             for name, k in b["key"].items() if k}
-    shared = len(set(marks.values())) == 1 and any(next(iter(marks.values()))) and len(marks) == len(b["key"])
+    marks = {name: ((k.get("solver") if k.get("solver") in ("FAIL", "WARN") else None), k.get("impact_visible") is False)
+             for name, k in b["key"].items() if k and name != "safety_factor"}
+    shared = (len(set(marks.values())) == 1 and any(next(iter(marks.values())))
+              and len(marks) == len([n for n in b["key"] if n != "safety_factor"]))
     if shared:
         solver, hidden = next(iter(marks.values()))
         parts = ([f"해석 품질 {solver} 런의 값 — 잠정치"] if solver else []) + (["충격이 안 보인 런의 값 — 노이즈일 수 있다"] if hidden else [])
         L.append(f"**핵심 {({1: '하나', 2: '둘', 3: '셋', 4: '넷'}).get(len(marks), len(marks))} 모두 {'; '.join(parts)}**")
     for name, k in b["key"].items():
+        if name == "safety_factor":
+            if k:
+                L.append(f"- 최소 안전율 {_fmt(k['value'])} — 런 {k['case_key']} ({_where(k, kind)}) 파트 {k['part_id']}"
+                         + (f" {k['part_name']}" if k["part_name"] else "")
+                         + ("" if k["complete"] else " (한계 일부 미계측 — 실제보다 클 수 있다)"))
+            continue
         if k:
             solver, hidden = marks[name]
             warn = "" if shared else "; ".join(([f"해석 품질 {solver} — 잠정치"] if solver else [])
                                                + (["충격이 안 보인 런 — 노이즈일 수 있다"] if hidden else []))
             unit = "" if k["unit"] == "-" else f" {k['unit']}"
-            L.append(f"- 최대 {NAMES[name]} {_fmt(k['value'])}{unit} — 런 {k['case_key']} (x {_fmt(k['x'])}, y {_fmt(k['y'])}) "
+            L.append(f"- 최대 {NAMES[name]} {_fmt(k['value'])}{unit} — 런 {k['case_key']} ({_where(k, kind)}) "
                      f"파트 {k['part_id']}" + (f" {k['part_name']}" if k["part_name"] else "") + (f" ({warn})" if warn else ""))
         else:
             L.append(f"- 최대 {NAMES[name]} — 값이 있는 런이 없다")
@@ -246,12 +418,24 @@ def _render(b: dict, rows: int) -> str:
             if d:
                 L.append(f"| {NAMES[name]}{tag} | {d['n']} | {_fmt(d['min'])} | {_fmt(d['q1'])} | {_fmt(d['median'])} | {_fmt(d['q3'])} | {_fmt(d['max'])} |")
     shown = b["worst_cases"][:rows]
-    L += ["", f"## 위험 런 — σ_vm 순 상위 {len(shown)}",
-          "| 런 | 면 | x | y | σ_vm | 파트 | 가속도 | 해석 품질 | 충격 보임 |", "|---|---|---|---|---|---|---|---|---|"]
-    for w in shown:
-        vis = {True: "예", False: "아니오"}.get(w["impact_visible"], "—")
-        L.append(f"| {w['case_key']} | {w['face']} | {_fmt(w['x'])} | {_fmt(w['y'])} | {_fmt(w['von_mises']['value'])} | "
-                 f"{w['von_mises']['part_id']} | {_fmt(w['acceleration'])} | {w['solver'] or '—'} | {vis} |")
+    if kind == "sphere":
+        by = "최소 안전율" if c["ranking_rule"] == "min_safety_factor" else "σ_vm"
+        L += ["", f"## 위험 런 — {by} 순 상위 {len(shown)}",
+              "| 런 | 방향 | roll | pitch | yaw | σ_vm | 파트 | 가속도 | 안전율 |", "|---|---|---|---|---|---|---|---|---|"]
+        for w in shown:
+            vm, sf = w["von_mises"] or {}, w["safety_factor"]
+            sft = "—" if sf is None else _fmt(sf["value"]) + ("" if sf["complete"] else "*")
+            L.append(f"| {w['case_key']} | {w['label'] or '—'} | {_fmt(w['roll'])} | {_fmt(w['pitch'])} | {_fmt(w['yaw'])} | "
+                     f"{_fmt(vm.get('value'))} | {vm.get('part_id', '—')} | {_fmt(w['acceleration'])} | {sft} |")
+        if any(w["safety_factor"] and not w["safety_factor"]["complete"] for w in shown):
+            L.append("- \\* 한계 일부 미계측 — 실제보다 클 수 있다")
+    else:
+        L += ["", f"## 위험 런 — σ_vm 순 상위 {len(shown)}",
+              "| 런 | 면 | x | y | σ_vm | 파트 | 가속도 | 해석 품질 | 충격 보임 |", "|---|---|---|---|---|---|---|---|---|"]
+        for w in shown:
+            vis = {True: "예", False: "아니오"}.get(w["impact_visible"], "—")
+            L.append(f"| {w['case_key']} | {w['face']} | {_fmt(w['x'])} | {_fmt(w['y'])} | {_fmt(w['von_mises']['value'])} | "
+                     f"{w['von_mises']['part_id']} | {_fmt(w['acceleration'])} | {w['solver'] or '—'} | {vis} |")
     L += ["", "## 품질 표지"]
     for q in b["quality"]:
         keys = f" (예: {', '.join(q['case_keys'])})" if q["case_keys"] else ""
@@ -264,8 +448,9 @@ def _render(b: dict, rows: int) -> str:
             if f["severity"] != "INFO":
                 L.append(f"- [{f['severity']}] {f['title']}" + (f" — {f['recommendation']}" if f["recommendation"] else ""))
     L += ["", "## 런으로 내려가기",
-          "- 런 키(case_key)는 report.json 의 pos_id, 런 폴더는 positions_by_face 의 run_dir. 위험 런의 deep 브리프가 있으면 "
-          "report.brief.json 의 worst_cases[].run_brief — `koo_brief show <그 폴더>`"]
+          ("- 런 키(case_key)는 report.json 의 run_folder(이름표 angle.name), 런 폴더는 test_dir/output/<run_folder>. "
+           if kind == "sphere" else "- 런 키(case_key)는 report.json 의 pos_id, 런 폴더는 positions_by_face 의 run_dir. ")
+          + "위험 런의 deep 브리프가 있으면 worst_cases[].run_brief — `koo_brief show <그 폴더>`"]
     L += ["", "## 정의"]
     for k, t in b["definitions"].items():
         L.append(f"- {NAMES.get(k, k)} — {t}")
