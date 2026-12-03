@@ -143,3 +143,16 @@ def test_impactor_part_is_not_device_response():
     assert b["distribution"]["von_mises"]["max"] == 32.0 and all(w["von_mises"]["part_id"] != 9 for w in b["worst_cases"])
     assert b["campaign"]["impactor"]["part_id"] == 9 and b["exceed"]["n_cases"] == 0
     assert "임팩터" in b["definitions"]["case"]
+
+
+def test_markdown_flags_noise_rows_and_shared_tags_once():
+    """a9 검토 — 노이즈 런이 절반을 넘으면 거르지 않은 분포 줄에 그 사실을 적고, 핵심 줄이 모두 같은 꼬리표면 절 머리에 한 번만."""
+    r = _impact()
+    for k in ("F5_DOE_002", "F5_DOE_003"):
+        r["solver_quality"][k] = {"available": True, "pass_fail": "FAIL", "summary": {"impact_visible": True}, "flags": []}
+    md = render_md(build("impact", r))
+    assert "**핵심 넷 모두 해석 품질 FAIL 런의 값 — 잠정치**" in md and md.count("FAIL — 잠정치") == 0
+    assert "충격 안 보인 1런 포함" not in md                     # 1/3 은 절반이 안 된다
+    r["solver_quality"]["F5_DOE_002"]["summary"]["impact_visible"] = False
+    md = render_md(build("impact", r))
+    assert "σ_vm · 전체(충격 안 보인 2런 포함)" in md

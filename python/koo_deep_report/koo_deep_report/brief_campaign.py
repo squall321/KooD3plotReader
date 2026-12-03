@@ -213,11 +213,19 @@ def _render(b: dict, rows: int) -> str:
          f"- 임팩터 {imp['type'] or '—'} 반지름 {_fmt(imp['radius'])} {u['disp']} · 질량 {_fmt(imp['mass'])} {u['mass']} · 속력 {_fmt(imp['speed'])} {u['disp']}/{u['time']}",
          f"- 단위계 {u['system'] or '미검출'} — 응력 {u.get('stress') or '—'} · 가속도 {u.get('acc') or '—'} · 변위 {u.get('disp') or '—'} · 끝 시각 {_fmt(c['t_final'])}",
          "", "## 핵심 — 런 전체의 최대"]
+    # 런 품질 꼬리표 — 핵심 줄이 모두 같은 꼬리표면 절 머리에 한 번만 굵게(줄마다 붙이면 눈에 안 들어온다 — a9 검토)
+    marks = {name: ((k["solver"] if k["solver"] in ("FAIL", "WARN") else None), k["impact_visible"] is False)
+             for name, k in b["key"].items() if k}
+    shared = len(set(marks.values())) == 1 and any(next(iter(marks.values()))) and len(marks) == len(b["key"])
+    if shared:
+        solver, hidden = next(iter(marks.values()))
+        parts = ([f"해석 품질 {solver} 런의 값 — 잠정치"] if solver else []) + (["충격이 안 보인 런의 값 — 노이즈일 수 있다"] if hidden else [])
+        L.append(f"**핵심 {({1: '하나', 2: '둘', 3: '셋', 4: '넷'}).get(len(marks), len(marks))} 모두 {'; '.join(parts)}**")
     for name, k in b["key"].items():
         if k:
-            warn = ("해석 품질 FAIL — 잠정치" if k["solver"] == "FAIL" else "해석 품질 WARN — 잠정치" if k["solver"] == "WARN" else "")
-            if k["impact_visible"] is False:
-                warn = "; ".join(x for x in (warn, "충격이 안 보인 런 — 노이즈일 수 있다") if x)
+            solver, hidden = marks[name]
+            warn = "" if shared else "; ".join(([f"해석 품질 {solver} — 잠정치"] if solver else [])
+                                               + (["충격이 안 보인 런 — 노이즈일 수 있다"] if hidden else []))
             unit = "" if k["unit"] == "-" else f" {k['unit']}"
             L.append(f"- 최대 {NAMES[name]} {_fmt(k['value'])}{unit} — 런 {k['case_key']} (x {_fmt(k['x'])}, y {_fmt(k['y'])}) "
                      f"파트 {k['part_id']}" + (f" {k['part_name']}" if k["part_name"] else "") + (f" ({warn})" if warn else ""))
@@ -230,7 +238,10 @@ def _render(b: dict, rows: int) -> str:
                  + (f" · 최소 안전율 {_fmt(low['value'])}(런 {low['case_key']} 파트 {low['part_id']})" if low else ""))
     L += ["", "## 분포 — 런 값(파트 최대)의 최소 · 사분위 · 최대",
           "| 지표 | n | 최소 | Q1 | 중앙 | Q3 | 최대 |", "|---|---|---|---|---|---|---|"]
-    for tag, dd in (("", b["distribution"]), (" · 충격 보인 런", b["distribution_impact_visible"] or {})):
+    # 충격 안 보인 런이 절반을 넘으면 거르지 않은 줄의 최소 · 사분위가 노이즈다 — 줄 안에 적는다(a9 검토)
+    hidden = next((q["n_cases"] for q in b["quality"] if q["code"] == "Q-NO-IMPACT"), 0)
+    whole = f" · 전체(충격 안 보인 {hidden}런 포함)" if hidden * 2 > c["n_cases"] else ""
+    for tag, dd in ((whole, b["distribution"]), (" · 충격 보인 런", b["distribution_impact_visible"] or {})):
         for name, d in dd.items():
             if d:
                 L.append(f"| {NAMES[name]}{tag} | {d['n']} | {_fmt(d['min'])} | {_fmt(d['q1'])} | {_fmt(d['median'])} | {_fmt(d['q3'])} | {_fmt(d['max'])} |")
