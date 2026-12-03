@@ -24,7 +24,10 @@
 - [ ] 에너지 이상 사건(glstat — 총에너지 표류가 게이트를 넘는 첫 시각) · 반발
 
 ## P4. 캠페인 브리프
-- [ ] sphere · impact · federate 캠페인 한 장 · 런 키로 내려가기
+- [x] 설계 — report.json 에서만 파생(sha256), 온톨로지처럼 `brief_campaign.beside(kind, json_path, html_path)` 로 HTML 곁 <줄기>.brief.json · .md, 크기는 런 수와 무관(분포 · 상위 N · 품질 코드별 런 수 + 런 키 일부) — a9 에 알림(12-03)
+- [ ] impact 어댑터 — 시험 먼저(합성 · 1,144 규모 · beside), impact CLI 에 호출 한 줄, Test_Impact_A 실데이터 독립 대조
+- [ ] sphere 어댑터 — a9 와 무엇을 고를지 맞춘 뒤
+- [ ] federate 어댑터
 
 ## P5. 질의 창구
 - [x] 읽기 전용 질의 `python3 -m koo_deep_report.brief_query` — show · parts · part · series · events · compare · worst(12ba392), 시험 여섯 · 실폴더 넷
