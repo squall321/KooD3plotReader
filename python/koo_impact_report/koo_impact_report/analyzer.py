@@ -207,6 +207,22 @@ def _global_max(results: list[PairResult]) -> dict[str, float]:
     }
 
 
+def yield_exceedances(results, yield_stress_by_part) -> list[dict]:
+    """파트 자신의 항복 응력(*MAT 카드)을 넘은 (위치 × 파트) 쌍 — 안전율 = 항복 / 피크 응력.
+
+    소견(generate_findings)과 report.json(yield_exceedances)이 이 하나로 판정한다 — 같은 공식을 두 번 쓰지 않는다.
+    응력이 없는 쌍 · 항복이 없는 파트는 판정하지 않는다.
+    """
+    yields = {int(k): float(v or 0.0) for k, v in (yield_stress_by_part or {}).items()}
+    out = []
+    for r in results:
+        sy = yields.get(r.part_id, 0.0)
+        if sy > 0 and r.peak_stress is not None and r.peak_stress > sy:
+            out.append({"pos_id": r.position.pos_id, "face": r.face, "part_id": r.part_id,
+                        "peak_stress": r.peak_stress, "yield_stress": sy, "safety_factor": sy / r.peak_stress})
+    return out
+
+
 def generate_findings(
     report: ImpactReport,
     threshold_critical: float | None = None,
@@ -264,13 +280,20 @@ def generate_findings(
         if cur is None or r.peak_g > cur.peak_g:
             by_part[r.part_id] = r
 
+    # 항복 검사는 그 파트 응력이 가장 큰 초과 위치로 — 가속도 최대 위치의 응력만 보면 다른 위치의 초과를 놓치고,
+    # 가속도를 못 잰 파트(peak_g None)는 검사를 건너뛴다.
+    over: dict[int, dict] = {}
+    for e in yield_exceedances(report.results, yield_stress_by_part):
+        if e["part_id"] not in over or e["peak_stress"] > over[e["part_id"]]["peak_stress"]:
+            over[e["part_id"]] = e
+
     part_lookup = {p.part_id: p for p in report.parts}
-    yields = yield_stress_by_part or {}
-    for pid, worst in by_part.items():
+    for pid in list(by_part) + [p for p in over if p not in by_part]:
         pi = part_lookup.get(pid)
         name = pi.part_name if pi else f"Part {pid}"
+        worst = by_part.get(pid)
 
-        if threshold_critical is not None and worst.peak_g >= threshold_critical:
+        if worst is not None and threshold_critical is not None and worst.peak_g >= threshold_critical:
             findings.append(Finding(
                 severity=Severity.CRITICAL,
                 title=f"{name}: peak_g {worst.peak_g:.3e} at {worst.position.pos_id}",
@@ -282,7 +305,7 @@ def generate_findings(
                 ),
                 recommendation="Verify component shock tolerance; consider reinforcement.",
             ))
-        elif threshold_warning is not None and worst.peak_g >= threshold_warning:
+        elif worst is not None and threshold_warning is not None and worst.peak_g >= threshold_warning:
             findings.append(Finding(
                 severity=Severity.WARNING,
                 title=f"{name}: peak_g {worst.peak_g:.3e} at {worst.position.pos_id}",
@@ -294,13 +317,12 @@ def generate_findings(
 
         # Per-part yield-stress check uses the part's OWN yield stress (from
         # *MAT_ card), not a global one. Skipped when not supplied.
-        sy = float(yields.get(pid, 0.0) or 0.0)
-        if sy > 0 and worst.peak_stress is not None and worst.peak_stress > sy:
-            sf = sy / worst.peak_stress if worst.peak_stress > 0 else float("inf")
+        e = over.get(pid)
+        if e is not None:
             findings.append(Finding(
                 severity=Severity.CRITICAL,
-                title=f"{name}: stress exceeds yield ({worst.peak_stress:.3e} > {sy:.3e})",
-                detail=f"Safety Factor = {sf:.2f} at {worst.position.pos_id}",
+                title=f"{name}: stress exceeds yield ({e['peak_stress']:.3e} > {e['yield_stress']:.3e})",
+                detail=f"Safety Factor = {e['safety_factor']:.2f} at {e['pos_id']}",
                 recommendation="Material review or design change required.",
             ))
 
