@@ -30,7 +30,11 @@
 - [x] impact 견본 a9 검토 반영(d7ce0e7) — 공통 꼬리표 절 머리 한 번, 노이즈 런 절반 넘으면 전체 줄에 적음
 - [x] sphere 어댑터(c2524a6) — 분담: 어댑터는 여기, sphere __main__ 한 줄 · 실자료 검토는 a9. Test_006(1,144런 옛 형식) 독립 대조 11곳 0
 - [x] a9 검토 반영(0583c29) — 옛 ε_p 는 무결성 수선 전 빌드의 잘못된 값(a9 세 출처 대조) → 빼고 Q-LEGACY, 소견 다섯까지, 낙하 변위 정의
-- [ ] sphere __main__ 의 beside 한 줄(a9 — c2524a6 push 뒤) · Q-NO-PLASTIC(sphere report.json 에 파트 재료 종류가 실리면 — a9 에 제안)
+- [x] sphere __main__ 의 beside 한 줄 — a9 7631df6(push 완료, Test_006 재생성으로 확인)
+- [x] Q-LEGACY 탐지 넓힘(26c31de) — 별칭은 --from-json 이 옛 자료에도 단다(a9 발견), tool_builds 도 있어야 ε_p 를 믿는다
+- [x] impact 항복 판정 값 일치(b2ef009 · 95428b4) — --yield-stress 덮어쓰기면 report.json 판정이 재료 카드 값으로 셈되던 것, yield_stress_used
+- [ ] Q-NO-PLASTIC — 판정은 deep keyword_parser MaterialInfo.has_plasticity 한 곳(a9 안), sphere 가 parts[pid].plastic 을 싣는다(a9 사용자 결정 대기). 음수 안전망은 erode7 실측 뒤
+- [ ] v58 꾸러미 /data/koopark/Post_v58 — v57 기준 · 로컬 예행 → 사용자에게 굽기 여쭘
 - [ ] federate 어댑터
 
 ## P5. 질의 창구

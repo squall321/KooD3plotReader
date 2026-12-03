@@ -127,3 +127,13 @@
   덱을 다시 읽으면 「report.json 에서만 파생」 에 어긋난다. a9 에 parts[pid] 의 재료 종류 · 소성 정의 여부를 싣자고 제안했다.
 - 소견 접기 — 같은 꼴 CRITICAL 이 파트 수만큼(Test_006 15건) 반복되면 다른 절을 밀어낸다. 마크다운은 다섯, 나머지는 원장 전체에서 센 개수.
 - sphere 변위는 낙하 거리가 대부분(런 최소 70.1 · 중앙 70.5) — 정의에 적었다.
+
+## 2026-12-03 v58 꾸러미를 쓰다 찾은 것 둘
+
+- **impact 항복 판정 값 불일치(b2ef009)** — 8429815 는 report.json 의 yield_exceedances 를 sim_params.yield_stress_by_part(재료 카드)로 셈했다.
+  --yield-stress 덮어쓰기는 analyze 인자로만 가서 소견은 덮어쓴 값 · report.json 은 재료 카드 값으로 다른 판정을 실었다(「한 판정」 원칙 위반을 내가 만들었다).
+  analyze 가 판정에 쓴 값(yield_stress_used)과 판정을 report 에 두고 report.json 은 그대로 싣는다. 브리프의 한계 유무도 yield_stress_used 로(95428b4).
+- **Q-LEGACY 비켜 가기(a9 발견, 26c31de)** — sphere --from-json 이 옛 자료에도 peak_plastic_strain 별칭을 단다(있다는 사실만 보고 출처 주장을 단다).
+  tool_builds(2026-10-31 부터, --from-json 은 입력에 있던 것만 옮긴다)도 있어야 ε_p 를 믿는다. 9~10월 정상 산출도 조심 쪽으로 걸린다.
+- **음수 안전망(a9 제안)** — 유효 소성 변형률은 음수가 될 수 없다. 다만 report.json 은 런 · 파트 최대만 실어 지금은 못 쓴다. erode7(진짜 소성 덱)의 ε_p 최소를 재 본 뒤 문턱과 함께 정한다
+  (기록상 erode7 은 ε_p 자리가 음수인 재료가 있다).
