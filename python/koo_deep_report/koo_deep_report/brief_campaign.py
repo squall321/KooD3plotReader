@@ -1,0 +1,284 @@
+# 캠페인 리포트 JSON(impact — 앞으로 sphere · federate)에서 AI 브리프를 파생 — report.json 이 정본, 크기는 런 수와 무관
+"""계획 docs/ai_readable_results_2026-11/plan.md 의 P4.
+
+- report.json 이 정본이다. 브리프는 고르기 · 집계(사분위 · 상위 N · 개수)와 품질 코드 · 정의만 더하고 새 숫자를 만들지 않는다.
+  머리 source 에 report.json(과 HTML)의 sha256 — 숫자가 고쳐지는 곳은 report.json 하나다.
+- 온톨로지 꾸러미(`ontology.emit.beside`)와 같은 꼴로 리포트 도구가 JSON · HTML 을 다 쓴 뒤 `beside` 를 부른다 —
+  HTML 곁에 <줄기>.brief.json · <줄기>.brief.md. 실패해도 도구는 죽지 않는다(리포트가 정본).
+- 크기는 런 수와 무관하다 — 분포, 위험 런 상위 TOP_N, 품질 코드별 런 수 + 런 키 TOP_N 개까지. 런 전체는 report.json 에 있고
+  런 키(case_key)와 run_dir 로 내려간다(런의 deep 브리프가 있으면 그 경로).
+- 없는 값은 건너뛰고 세지 않는다(0 으로 채우지 않는다). 품질 코드는 docs/ai_readable_results_2026-11/quality-codes.md.
+"""
+from __future__ import annotations
+
+import json
+import math
+import statistics
+import sys
+from pathlib import Path
+
+from .brief import MD_LIMIT, _finite, _fmt, _num, _sha256
+
+FORMAT = "koo.campaign_brief"
+FORMAT_VERSION = 1
+TOP_N = 10
+
+#: impact 결과 필드 → (브리프 이름, unit_labels 키)
+IMPACT_METRICS = (("peak_stress", "von_mises", "stress"), ("peak_g", "acceleration", "acc"),
+                  ("peak_strain", "plastic_strain", "strain"), ("peak_disp", "displacement", "disp"))
+NAMES = {"von_mises": "σ_vm", "acceleration": "가속도", "plastic_strain": "ε_p", "displacement": "변위"}
+
+DEFINITIONS_IMPACT = {
+    "case": "런 하나 = 임팩터 위치 하나(case_key = pos_id). 런 값은 그 런 파트들의 최대 — 임팩터 파트(campaign.impactor.part_id)는 기기 응답이 아니라 뺐다(리포트 HTML 과 같은 규칙)",
+    "von_mises": "파트 von Mises 응력 피크(분석기 응력 이력 — 솔리드 적분점 최대 · 셸 층 최대)",
+    "acceleration": "파트 가속도 크기 |a| 의 피크 — 원 필드 이름이 peak_g 지만 g 가 아니라 덱 단위 가속도다",
+    "plastic_strain": "유효 소성 변형률 ε_p 의 파트 최대(분석기 strain_history)",
+    "displacement": "파트 절점 변위 크기의 최대",
+    "distribution": "런 값들의 최소 · 사분위(포함 방식) · 최대 — 값 없는 런은 세지 않는다(n)",
+    "exceed": "파트 항복 응력(sim_params.yield_stress_by_part)을 넘은 파트가 있는 런 — report.json 의 yield_exceedances(리포트와 같은 판정), 안전율 = 항복 / 피크 응력",
+    "solver": "런마다 glstat 에너지 균형 판정(PASS · WARN · FAIL · UNKNOWN) — impact solver_quality",
+    "impact_visible": "glstat 창 안에서 운동 에너지가 실제로 변했는가 — false 면 임팩터가 닿지 않았을 가능성",
+}
+
+
+def _quartiles(vals: list[float]) -> dict | None:
+    if not vals:
+        return None
+    if len(vals) == 1:
+        q1 = med = q3 = vals[0]
+    else:
+        q1, med, q3 = statistics.quantiles(vals, n=4, method="inclusive")
+    return {"n": len(vals), "min": min(vals), "q1": q1, "median": med, "q3": q3, "max": max(vals)}
+
+
+def _run_brief(run_dir) -> str | None:
+    """런 폴더 아래(깊이 4 까지) deep 브리프 report.brief.json — 없으면 None"""
+    if not run_dir or not Path(run_dir).is_dir():
+        return None
+    for pat in ("report.brief.json", "*/report.brief.json", "*/*/report.brief.json", "*/*/*/report.brief.json"):
+        hit = sorted(Path(run_dir).glob(pat))
+        if hit:
+            return str(hit[0])
+    return None
+
+
+def _impact(report: dict) -> dict:
+    sp = report.get("sim_params") or {}
+    # 단위계를 못 정했으면(units "") 라벨을 믿지 않는다 — 덱 단위 그대로라고 싣는다
+    labels = dict(sp.get("unit_labels") or {}) if sp.get("units") else {}
+    if "strain" in labels and not labels["strain"]:
+        labels["strain"] = "-"
+    sq = report.get("solver_quality") or {}
+    pos = {p["pos_id"]: p for ps in (report.get("positions_by_face") or {}).values() for p in ps}
+    names = {p["part_id"]: p.get("part_name") or "" for p in report.get("parts") or []}
+
+    # 임팩터 파트는 기기 응답이 아니다 — 리포트 HTML 의 C3 규칙(payload doe · analytics)과 같이 집계에서 뺀다
+    imp = report.get("impactor") or {}
+    imp_pid = int(imp["part_id"]) if imp.get("part_id") is not None else None
+    rows = [r for r in report.get("results") or [] if imp_pid is None or int(r.get("part_id", -1)) != imp_pid]
+
+    cases: dict[str, dict] = {}
+    for r in rows:
+        c = cases.setdefault(r["pos_id"], {"face": r.get("face"), "x": r.get("x"), "y": r.get("y")})
+        for field, name, _ in IMPACT_METRICS:
+            v = r.get(field)
+            if _num(v) and (name not in c or v > c[name][0]):
+                c[name] = (float(v), r["part_id"])
+    order = sorted(cases)
+    n_all = len(pos) or int((report.get("doe_config") or {}).get("n_runs") or len(cases))
+
+    def verdict(k):
+        e = sq.get(k) or {}
+        return e.get("pass_fail") if e.get("available") else None
+
+    def visible(k):
+        e = sq.get(k) or {}
+        return (e.get("summary") or {}).get("impact_visible") if e.get("available") else None
+
+    seen = [k for k in order if visible(k) is True]
+    some_hidden = any(visible(k) is False for k in order)
+    key, dist, dist_vis = {}, {}, {}
+    for _, name, ukey in IMPACT_METRICS:
+        have = [k for k in order if name in cases[k]]
+        dist[name] = _quartiles([cases[k][name][0] for k in have])
+        dist_vis[name] = _quartiles([cases[k][name][0] for k in seen if name in cases[k]])
+        if have:
+            k = max(have, key=lambda x: cases[x][name][0])
+            v, pid = cases[k][name]
+            key[name] = {"value": v, "unit": labels.get(ukey, "덱 단위"),
+                         "case_key": k, "part_id": pid, "part_name": names.get(pid, ""),
+                         "face": cases[k]["face"], "x": cases[k]["x"], "y": cases[k]["y"],
+                         "solver": verdict(k), "impact_visible": visible(k)}
+        else:
+            key[name] = None
+
+    ranked = sorted((k for k in order if "von_mises" in cases[k]), key=lambda k: -cases[k]["von_mises"][0])
+    worst = []
+    for k in ranked[:TOP_N]:
+        c, run_dir = cases[k], (pos.get(k) or {}).get("run_dir")
+        worst.append({"case_key": k, "face": c["face"], "x": c["x"], "y": c["y"],
+                      "von_mises": {"value": c["von_mises"][0], "part_id": c["von_mises"][1]},
+                      "acceleration": c["acceleration"][0] if "acceleration" in c else None,
+                      "solver": verdict(k), "impact_visible": visible(k),
+                      "run_dir": run_dir, "run_brief": _run_brief(run_dir)})
+
+    quality: list[dict] = []
+
+    def flag(code, keys, message, **extra):
+        quality.append({"code": code, "n_cases": len(keys), "case_keys": keys[:TOP_N], "message": message, **extra})
+
+    no_hit = [k for k in order if visible(k) is False]
+    if no_hit:
+        flag("Q-NO-IMPACT", no_hit, f"충격이 glstat 창에 안 보인 런 {len(no_hit)}/{n_all} — 임팩터가 닿지 않았을 수 있고 그 런의 응답은 노이즈 수준일 수 있다")
+    fails = [k for k in order if verdict(k) == "FAIL"]
+    warns = [k for k in order if verdict(k) == "WARN"]
+    unjudged = [k for k in order if verdict(k) in (None, "UNKNOWN")]
+    if fails or warns or unjudged:
+        flag("Q-SOLVER", fails or warns or unjudged,
+             f"해석 품질 FAIL {len(fails)}/{n_all} · WARN {len(warns)}/{n_all} · 판정 불가 {len(unjudged)}/{n_all} — FAIL · WARN 런의 수치는 잠정치다",
+             n_fail=len(fails), n_warn=len(warns), n_unjudged=len(unjudged))
+    issues = [i for i in report.get("load_issues") or [] if isinstance(i, dict)]
+    if issues:
+        kinds: dict[str, int] = {}
+        for i in issues:
+            kinds[str(i.get("kind") or "?")] = kinds.get(str(i.get("kind") or "?"), 0) + 1
+        flag("Q-LOAD", [], f"적재 진단 {len(issues)}건 — " + " · ".join(f"{k} {n}" for k, n in sorted(kinds.items()))
+             + " (원문은 report.json load_issues — 해당 런 · 파트의 일부 값이 빠졌거나 제한이 있다)", n_issues=len(issues), kinds=kinds)
+    no_vm = [k for k in sorted(set(pos) | set(cases)) if "von_mises" not in cases.get(k, {})]
+    if no_vm:
+        flag("Q-UNMEASURED", no_vm, f"응력 값이 없는 런 {len(no_vm)}/{n_all} — 분포 · 순위에서 빠졌다")
+    if not sp.get("units"):
+        flag("Q-UNIT", [], "단위계를 판정하지 못했다 — 값은 덱 단위 그대로다(MPa · mm 로 단정하지 말 것)")
+
+    # 항복 초과는 report.json 의 판정(impact analyzer.yield_exceedances)을 그대로 읽는다 — 다시 셈하지 않는다
+    exceed = None
+    if not sp.get("yield_stress_by_part"):
+        flag("Q-NO-LIMIT", [], "파트 항복 응력이 없어 한계를 넘은 런을 세지 않았다")
+    elif "yield_exceedances" not in report:
+        flag("Q-NO-LIMIT", [], "옛 report.json — 항복 초과 판정(yield_exceedances)이 없어 한계를 넘은 런을 세지 않았다(리포트를 다시 만들 것)")
+    else:
+        ex = [e for e in report["yield_exceedances"] or [] if imp_pid is None or int(e.get("part_id", -1)) != imp_pid]
+        over = sorted({e["pos_id"] for e in ex})
+        low = min(ex, key=lambda e: e["safety_factor"]) if ex else None
+        exceed = {"limit_source": "yield_stress_by_part", "n_cases": len(over), "case_keys": over[:TOP_N],
+                  "min_safety_factor": {"value": low["safety_factor"], "case_key": low["pos_id"], "part_id": low["part_id"]}
+                  if low else None}
+
+    v0 = imp.get("initial_velocity") or sp.get("impactor_v0")
+    faces = [f"{f.get('code', '')} {f.get('name', '')}".strip() for f in report.get("faces") or []]
+    return {
+        "campaign": {"kind": "impact", "project": report.get("project_name", ""),
+                     "doe": (report.get("doe_config") or {}).get("kind") or sp.get("doe_kind", ""),
+                     "n_cases": n_all, "n_cases_with_results": len(cases), "n_failed": sp.get("n_failed"),
+                     "faces": faces, "t_final": sp.get("t_final"), "n_states": sp.get("n_states"),
+                     "impactor": {"type": imp.get("type"), "part_id": imp_pid, "radius": imp.get("radius"),
+                                  "mass": imp.get("mass_override") or sp.get("impactor_mass"), "velocity": v0,
+                                  "speed": math.sqrt(sum(float(x) ** 2 for x in v0)) if v0 else None},
+                     "units": {"system": sp.get("units") or "", **{k: labels.get(k, "덱 단위") for k in ("stress", "acc", "disp", "time", "mass")}}},
+        "key": key, "distribution": dist,
+        "distribution_impact_visible": dist_vis if seen and some_hidden else None, "exceed": exceed, "worst_cases": worst, "quality": quality,
+        "findings": [{"severity": f.get("severity"), "title": f.get("title"), "detail": (f.get("detail") or "")[:300],
+                      "recommendation": f.get("recommendation")} for f in (report.get("findings") or [])[:TOP_N]],
+        "definitions": DEFINITIONS_IMPACT,
+    }
+
+
+def build(kind: str, report: dict, report_path=None, html_path=None) -> dict:
+    """리포트 JSON dict 로 캠페인 브리프를 짓는다. 경로를 주면 그 파일들의 sha256 을 출처로 싣는다."""
+    if kind != "impact":
+        raise ValueError(f"캠페인 브리프 어댑터가 없는 종류 {kind!r}")
+    body = _impact(report)
+    source = {}
+    for k, p in (("report", report_path), ("html", html_path)):
+        if p is not None and Path(p).is_file():
+            source[k] = {"file": Path(p).name, "sha256": _sha256(Path(p))}
+    return _finite({"format": FORMAT, "format_version": FORMAT_VERSION,
+                    "producer": {"tool": "koo_deep_report.brief_campaign", "kind": kind}, "source": source, **body})
+
+
+def render_md(b: dict, rows: int = TOP_N) -> str:
+    """결정적 틀의 마크다운 — MD_LIMIT 를 넘으면 위험 런 행을 줄인다"""
+    while True:
+        md = _render(b, rows)
+        if len(md.encode("utf-8")) <= MD_LIMIT or rows <= 3:
+            return md
+        rows -= 2
+
+
+def _render(b: dict, rows: int) -> str:
+    c, u = b["campaign"], b["campaign"]["units"]
+    imp = c["impactor"]
+    L = [f"# 캠페인 브리프 — {c['kind']} {c['project']}", "",
+         f"- DOE {c['doe'] or '—'} · 런 {c['n_cases']}(결과 있는 런 {c['n_cases_with_results']}) · 면 {', '.join(c['faces']) or '—'}",
+         f"- 임팩터 {imp['type'] or '—'} 반지름 {_fmt(imp['radius'])} {u['disp']} · 질량 {_fmt(imp['mass'])} {u['mass']} · 속력 {_fmt(imp['speed'])} {u['disp']}/{u['time']}",
+         f"- 단위계 {u['system'] or '미검출'} — 응력 {u.get('stress') or '—'} · 가속도 {u.get('acc') or '—'} · 변위 {u.get('disp') or '—'} · 끝 시각 {_fmt(c['t_final'])}",
+         "", "## 핵심 — 런 전체의 최대"]
+    for name, k in b["key"].items():
+        if k:
+            warn = ("해석 품질 FAIL — 잠정치" if k["solver"] == "FAIL" else "해석 품질 WARN — 잠정치" if k["solver"] == "WARN" else "")
+            if k["impact_visible"] is False:
+                warn = "; ".join(x for x in (warn, "충격이 안 보인 런 — 노이즈일 수 있다") if x)
+            unit = "" if k["unit"] == "-" else f" {k['unit']}"
+            L.append(f"- 최대 {NAMES[name]} {_fmt(k['value'])}{unit} — 런 {k['case_key']} (x {_fmt(k['x'])}, y {_fmt(k['y'])}) "
+                     f"파트 {k['part_id']}" + (f" {k['part_name']}" if k["part_name"] else "") + (f" ({warn})" if warn else ""))
+        else:
+            L.append(f"- 최대 {NAMES[name]} — 값이 있는 런이 없다")
+    ex = b["exceed"]
+    if ex:
+        low = ex["min_safety_factor"]
+        L.append(f"- 항복 응력을 넘은 런 {ex['n_cases']}/{c['n_cases']}" + (f" — {', '.join(ex['case_keys'])}" if ex["case_keys"] else "")
+                 + (f" · 최소 안전율 {_fmt(low['value'])}(런 {low['case_key']} 파트 {low['part_id']})" if low else ""))
+    L += ["", "## 분포 — 런 값(파트 최대)의 최소 · 사분위 · 최대",
+          "| 지표 | n | 최소 | Q1 | 중앙 | Q3 | 최대 |", "|---|---|---|---|---|---|---|"]
+    for tag, dd in (("", b["distribution"]), (" · 충격 보인 런", b["distribution_impact_visible"] or {})):
+        for name, d in dd.items():
+            if d:
+                L.append(f"| {NAMES[name]}{tag} | {d['n']} | {_fmt(d['min'])} | {_fmt(d['q1'])} | {_fmt(d['median'])} | {_fmt(d['q3'])} | {_fmt(d['max'])} |")
+    shown = b["worst_cases"][:rows]
+    L += ["", f"## 위험 런 — σ_vm 순 상위 {len(shown)}",
+          "| 런 | 면 | x | y | σ_vm | 파트 | 가속도 | 해석 품질 | 충격 보임 |", "|---|---|---|---|---|---|---|---|---|"]
+    for w in shown:
+        vis = {True: "예", False: "아니오"}.get(w["impact_visible"], "—")
+        L.append(f"| {w['case_key']} | {w['face']} | {_fmt(w['x'])} | {_fmt(w['y'])} | {_fmt(w['von_mises']['value'])} | "
+                 f"{w['von_mises']['part_id']} | {_fmt(w['acceleration'])} | {w['solver'] or '—'} | {vis} |")
+    L += ["", "## 품질 표지"]
+    for q in b["quality"]:
+        keys = f" (예: {', '.join(q['case_keys'])})" if q["case_keys"] else ""
+        L.append(f"- `{q['code']}` — {q['message']}{keys}")
+    if not b["quality"]:
+        L.append("- 표지 없음")
+    if b["findings"]:
+        L += ["", "## 소견(리포트)"]
+        for f in b["findings"]:
+            if f["severity"] != "INFO":
+                L.append(f"- [{f['severity']}] {f['title']}" + (f" — {f['recommendation']}" if f["recommendation"] else ""))
+    L += ["", "## 런으로 내려가기",
+          "- 런 키(case_key)는 report.json 의 pos_id, 런 폴더는 positions_by_face 의 run_dir. 위험 런의 deep 브리프가 있으면 "
+          "report.brief.json 의 worst_cases[].run_brief — `koo_brief show <그 폴더>`"]
+    L += ["", "## 정의"]
+    for k, t in b["definitions"].items():
+        L.append(f"- {NAMES.get(k, k)} — {t}")
+    if b["source"]:
+        L += ["", "## 출처"]
+        for s in b["source"].values():
+            L.append(f"- {s['file']} sha256 {s['sha256'][:16]}")
+    return "\n".join(L) + "\n"
+
+
+def beside(kind: str, json_path, html_path=None) -> Path | None:
+    """이미 쓴 리포트 JSON 으로 캠페인 브리프를 지어 HTML 곁(없으면 JSON 곁)에 <줄기>.brief.json · .brief.md 로 쓴다"""
+    try:
+        jp = Path(json_path)
+        hp = Path(html_path) if html_path else None
+        if hp is not None and not hp.is_file():
+            hp = None
+        base = hp if hp is not None else jp
+        b = build(kind, json.loads(jp.read_text(encoding="utf-8")), report_path=jp, html_path=hp)
+        out = base.with_name(base.stem + ".brief.json")
+        out.write_text(json.dumps(b, ensure_ascii=False, indent=1, allow_nan=False), encoding="utf-8")
+        base.with_name(base.stem + ".brief.md").write_text(render_md(b), encoding="utf-8")
+        print(f"[brief] 캠페인 브리프 저장: {out}")
+        return out
+    except Exception as e:  # noqa: BLE001 — 리포트가 정본, 브리프 실패로 도구를 죽이지 않는다
+        print(f"[brief] 캠페인 브리프를 만들지 못했다 — 리포트는 그대로 ({type(e).__name__}: {e})", file=sys.stderr)
+        return None
