@@ -29,7 +29,8 @@
 - [x] 길에 본 결함 — impact 항복 초과 소견이 가속도 최대 위치의 응력만 보던 것(9b2b29a), report.json 에 판정 yield_exceedances(8429815)
 - [x] impact 견본 a9 검토 반영(d7ce0e7) — 공통 꼬리표 절 머리 한 번, 노이즈 런 절반 넘으면 전체 줄에 적음
 - [x] sphere 어댑터(c2524a6) — 분담: 어댑터는 여기, sphere __main__ 한 줄 · 실자료 검토는 a9. Test_006(1,144런 옛 형식) 독립 대조 11곳 0
-- [ ] a9 검토 · sphere __main__ 의 beside 한 줄(a9) · 옛 peak_strain 의 뜻(a9 답)
+- [x] a9 검토 반영(0583c29) — 옛 ε_p 는 무결성 수선 전 빌드의 잘못된 값(a9 세 출처 대조) → 빼고 Q-LEGACY, 소견 다섯까지, 낙하 변위 정의
+- [ ] sphere __main__ 의 beside 한 줄(a9 — c2524a6 push 뒤) · Q-NO-PLASTIC(sphere report.json 에 파트 재료 종류가 실리면 — a9 에 제안)
 - [ ] federate 어댑터
 
 ## P5. 질의 창구
