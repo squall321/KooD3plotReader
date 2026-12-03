@@ -226,7 +226,9 @@ def main():
                    test_dir=Path(args.test_dir) if args.test_dir else None,
                    yield_map_path=args.yield_map, yield_stress=args.yield_stress)
 
-        # 캠페인 브리프 — HTML 곁에 <줄기>.brief.json · .brief.md.
+        # 캠페인 브리프 — HTML 곁에 <줄기>.campaign_brief.json · .md.
+        # 이름에 campaign 이 붙는 까닭 — sphere 의 HTML 은 report.html 이라
+        # <줄기>.brief.json 이면 런(deep) 브리프 report.brief.json 과 겹친다.
         # 온톨로지 꾸러미와 **형제**다. 둘 다 방금 쓴 report.json 에서만 갈라져
         # 나오고(새 숫자를 만들지 않는다), 소비자가 다르다 — 꾸러미는 DynaForge
         # 반입, 브리프는 LLM 이 읽는다. 그래서 같은 자리에서 나란히 낸다.
