@@ -65,8 +65,9 @@ def _part(b: dict, pid: int) -> dict:
 
 
 def _quality(b: dict, pid: int | None) -> list[dict]:
-    """런 전체 표지 + 그 파트 표지"""
-    return [q for q in b["quality"] if q["part_id"] is None or q["part_id"] == pid]
+    """런 전체 표지 + 그 파트 표지 — 여러 파트를 묶은 표지(part_ids)는 그 파트가 들어 있을 때만"""
+    return [q for q in b["quality"]
+            if q["part_id"] == pid or (q["part_id"] is None and (pid is None or pid in (q.get("part_ids") or [pid])))]
 
 
 def show(folder) -> dict:

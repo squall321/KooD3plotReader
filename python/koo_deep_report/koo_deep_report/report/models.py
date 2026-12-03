@@ -367,6 +367,8 @@ class PartSummary:
     peak_element_reason: str = ""
     #: 그 파트에 시계열이 없으면(운동만 있는 파트 · 변형률 텐서를 안 쓴 덱 등) None — 0 이 아니다.
     peak_strain: float | None = None
+    #: peak_strain 이 None 인 사유 — 탄성 · 강체 재료(ε_p 정의 없음), 관측 음수(그 칸은 ε_p 가 아니다) 등. 시계열이 없으면 빈 문자열.
+    peak_strain_reason: str = ""
     peak_max_principal: float | None = None
     peak_min_principal: float | None = None
     peak_max_principal_strain: float | None = None
@@ -480,6 +482,7 @@ class SingleResult:
                     "time_of_peak_stress": p.time_of_peak_stress,
                     "peak_stress_reason": p.peak_stress_reason,
                     "peak_strain": p.peak_strain,
+                    **({"peak_strain_reason": p.peak_strain_reason} if p.peak_strain_reason else {}),
                     "peak_disp_mag": p.peak_disp_mag,
                     "peak_avg_disp_mag": p.peak_avg_disp_mag,
                     "peak_disp_node": p.peak_disp_node,

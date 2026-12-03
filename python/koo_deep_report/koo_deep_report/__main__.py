@@ -1773,6 +1773,18 @@ def _aggregate(
                 ps.strain_limit = strain_limit
                 ps.strain_source = "manual"
 
+        # ε_p 칸이 뜻이 있나 — 탄성 · 강체 재료면(파서 has_plasticity False) 측정값이 아니다. 재료를 모르면 관측 음수로만 가른다
+        # (유효 소성 변형률은 음수가 될 수 없다 — 실측 소성 파트의 최소는 정확히 0, 2026-12-03)
+        if ps.peak_strain is not None:
+            if dc and dc.has_plasticity is False:
+                ps.peak_strain = None
+                ps.peak_strain_reason = (f"{dc.mat_type or '탄성'} 재료 — 유효 소성 변형률이 정의되지 않는다"
+                                         "(d3plot 의 그 칸은 측정값이 아니다)")
+            elif sr is not None and sr.global_min is not None and sr.global_min < 0:
+                ps.peak_strain = None
+                ps.peak_strain_reason = (f"관측된 ε_p 최소 {sr.global_min:.4g} < 0 — 유효 소성 변형률은 음수가 될 수 없어 "
+                                         "이 칸은 ε_p 가 아니다")
+
         # Compute ratios and safety factor
         if ps.stress_limit > 0 and ps.peak_stress is not None and ps.peak_stress > 0:
             ps.safety_factor = ps.stress_limit / ps.peak_stress

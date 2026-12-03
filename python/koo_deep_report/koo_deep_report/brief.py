@@ -9,7 +9,8 @@
 품질 코드 — Q-UNMEASURED(값이 없다 · 사유), Q-UNIT(단위계 미검출), Q-TERM(종료가 정상이 아니거나 모른다),
 Q-NO-LIMIT(한계 응력이 없어 안전율을 내지 않았다), Q-ERODED(침식 — 분석기 머리의 erosion),
 Q-SOLVER(glstat 해석 품질 WARN · FAIL, 또는 판정하지 못했다 — glstat 이 없다 등),
-Q-TRUNC(시계열이 잘려 피크 요소 번호가 없다 — 옛 analysis_result.json).
+Q-TRUNC(시계열이 잘려 피크 요소 번호가 없다 — 옛 analysis_result.json),
+Q-NO-PLASTIC(ε_p 를 싣지 않은 파트 — 탄성 · 강체 재료라 정의가 없거나, 관측 음수라 그 칸이 ε_p 가 아니다).
 표는 docs/ai_readable_results_2026-11/quality-codes.md.
 """
 from __future__ import annotations
@@ -173,6 +174,7 @@ def build(result, output_dir: Path | None = None) -> dict:
                         "message": f"해석 품질(에너지 균형)을 판정하지 못했다 — {unjudged}"})
 
     parts = []
+    no_plastic: dict[str, list[int]] = {"elastic": [], "negative": []}
     ordered = sorted(result.parts.values(),
                      key=lambda p: (p.peak_stress is None, -(p.peak_stress or 0.0), p.part_id))
     for p in ordered:
@@ -193,7 +195,9 @@ def build(result, output_dir: Path | None = None) -> dict:
             quality.append({"code": "Q-TRUNC" if p.peak_element_reason.startswith("시계열 잘림") else "Q-UNMEASURED",
                             "part_id": p.part_id,
                             "message": f"피크 요소 번호 없음 — {p.peak_element_reason}(피크 값 · 시각은 전 상태 기준 그대로다)"})
-        if p.peak_strain is None:
+        if p.peak_strain is None and p.peak_strain_reason:
+            no_plastic["negative" if "음수" in p.peak_strain_reason else "elastic"].append(p.part_id)
+        elif p.peak_strain is None:
             quality.append({"code": "Q-UNMEASURED", "part_id": p.part_id, "message": "소성 변형률 이력 없음"})
         if p.peak_disp_mag is None:
             quality.append({"code": "Q-UNMEASURED", "part_id": p.part_id,
@@ -204,6 +208,14 @@ def build(result, output_dir: Path | None = None) -> dict:
                                  "safety_factor": p.safety_factor, "stress_ratio": p.stress_ratio,
                                  "strain_limit": p.strain_limit or None, "strain_source": p.strain_source,
                                  "strain_ratio": p.strain_ratio, "warning": p.worst_warning}})
+    # ε_p 를 싣지 않은 파트는 사유 종류별로 한 줄 — 파트마다 늘어놓으면 탄성 덱(파트 수십)이 다른 표지를 밀어낸다
+    for kind, ids in no_plastic.items():
+        if ids:
+            quality.append({"code": "Q-NO-PLASTIC", "part_id": None, "part_ids": sorted(ids),
+                            "message": (f"탄성 · 강체 재료 파트 {len(ids)}개 — 유효 소성 변형률이 정의되지 않아 ε_p 를 싣지 않았다"
+                                        if kind == "elastic" else
+                                        f"관측 ε_p 가 음수인 파트 {len(ids)}개 — 유효 소성 변형률은 음수가 될 수 없어 그 칸은 ε_p 가 아니다(싣지 않았다)")
+                                       + f" (파트 {', '.join(map(str, sorted(ids)[:10]))}{' …' if len(ids) > 10 else ''})"})
     if parts and all(q["limits"]["safety_factor"] is None for q in parts):
         quality.append({"code": "Q-NO-LIMIT", "part_id": None,
                         "message": "한계 응력(재료 카드 · --yield-stress)이 없어 안전율을 내지 않았다"})
