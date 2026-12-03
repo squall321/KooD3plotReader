@@ -183,15 +183,9 @@ def _build_damage_index(report):
     results = list(getattr(report, "results", []) or [])
     # sim_params 는 dict 다 — getattr 로 읽으면 언제나 None 이라 항복 기반
     # DI 가 한 번도 쓰이지 않고 조용히 composite 로 떨어졌다.
-    sim_params = getattr(report, "sim_params", None)
-    yield_map = {}
-    if sim_params is not None:
-        ym = (sim_params or {}).get("yield_stress_by_part") or {}
-        try:
-            yield_map = {int(k): float(v) for k, v in ym.items()
-                         if v is not None and np.isfinite(float(v)) and float(v) > 0.0}
-        except Exception:
-            yield_map = {}
+    # 판정에 쓴 항복값(재료 카드 또는 --yield-stress) — 소견 · report.json 과 같은 값
+    from ...analyzer import yields_for_judgment
+    yield_map = yields_for_judgment(report)
 
     part_name = {int(p.part_id): str(getattr(p, "part_name", "") or f"part_{p.part_id}")
                  for p in parts}
@@ -663,10 +657,8 @@ def _build_auto_recommend(report):
                 })
 
     # ---------- Rule 6: damage index (yield-stress based) ----------
-    sim_params = getattr(report, "sim_params", None)
-    yield_by_part = {}
-    if sim_params is not None:
-        yield_by_part = (sim_params or {}).get("yield_stress_by_part") or {}
+    from ...analyzer import yields_for_judgment
+    yield_by_part = yields_for_judgment(report)
     if results and yield_by_part:
         di_by_part = defaultdict(list)
         for r in results:

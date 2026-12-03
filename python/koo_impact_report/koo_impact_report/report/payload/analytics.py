@@ -968,17 +968,9 @@ def _build_per_part_drilldown(report) -> dict:
     else:
         global_p75 = 0.0
 
-    # yield lookup from sim_params
-    sim_params = getattr(report, "sim_params", None) or {}
-    yield_lut_raw = sim_params.get("yield_stress_by_part") \
-        if isinstance(sim_params, dict) else None
-    yield_lut: dict = {}
-    if isinstance(yield_lut_raw, dict):
-        for k, v in yield_lut_raw.items():
-            try:
-                yield_lut[int(k)] = _safe(v)
-            except (TypeError, ValueError):
-                continue
+    # 판정에 쓴 항복값(재료 카드 또는 --yield-stress) — 소견 · report.json 과 같은 값
+    from ...analyzer import yields_for_judgment
+    yield_lut: dict = {k: _safe(v) for k, v in yields_for_judgment(report).items()}
 
     # impactor material lookup (for material card when no yield)
     impactor = getattr(report, "impactor", None)

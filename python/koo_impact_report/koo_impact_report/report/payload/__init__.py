@@ -75,6 +75,9 @@ def _build_payload(report: ImpactReport, tier_override=None) -> dict:
     # 구조화 로드 진단 (P1b) — binout 실패/런 로드 실패/impactor 불일치 등.
     # JS 배지·Finding 승격의 원천 데이터.
     meta["load_issues"] = list(getattr(report, "load_issues", []) or [])
+    # 판정에 쓴 항복값(--yield-stress 덮어쓰기 포함) — js 의 한계 배지가 읽는다. 없으면 키를 만들지 않아 적재만 한 길의 payload 바이트가 그대로다
+    if getattr(report, "yield_stress_used", None):
+        meta["yield_stress_used"] = {str(k): v for k, v in sorted(report.yield_stress_used.items())}
     # provenance 는 CLI 가 채웠을 때만 노출 — 빈 dict 키를 만들지 않아
     # loader 직접 호출 경로(골든 테스트)의 payload 바이트가 불변 (P2-5).
     _prov = getattr(report, "provenance", None)

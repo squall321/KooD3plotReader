@@ -223,6 +223,24 @@ def yield_exceedances(results, yield_stress_by_part) -> list[dict]:
     return out
 
 
+def yields_for_judgment(report) -> dict[int, float]:
+    """판정에 쓴 파트별 항복값 — analyze 가 둔 yield_stress_used(재료 카드 또는 --yield-stress 덮어쓰기), analyze 전이면 재료 카드 표.
+
+    소견 · report.json · HTML(payload · js)이 모두 이것을 읽는다 — 덮어쓰기를 HTML 만 모르던 것(2026-12).
+    """
+    used = getattr(report, "yield_stress_used", None)
+    if used:
+        return {int(k): float(v) for k, v in used.items()}
+    out = {}
+    for k, v in ((getattr(report, "sim_params", None) or {}).get("yield_stress_by_part") or {}).items():
+        try:
+            if v is not None and math.isfinite(float(v)) and float(v) > 0.0:
+                out[int(k)] = float(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def generate_findings(
     report: ImpactReport,
     threshold_critical: float | None = None,

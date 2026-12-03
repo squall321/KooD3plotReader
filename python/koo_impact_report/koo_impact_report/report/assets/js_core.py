@@ -540,7 +540,7 @@ _JS_TAIL = r"""function _renderDataQualityBadges() {
   //  기준으로 판정한다.)
   // H5-2: 설계 한계 미제공 배지 — P95/P75 는 자기분포 기준임을 명시.
   // H5-4: --g-limit/--stress-limit/yield 중 하나라도 제공되면 미표시.
-  const _yieldMap = ((DATA.meta || {}).sim_params || {}).yield_stress_by_part || {};
+  const _yieldMap = (DATA.meta || {}).yield_stress_used || ((DATA.meta || {}).sim_params || {}).yield_stress_by_part || {};
   const _hasUserLimit = ((DATA.kpi || {}).crit_basis === 'user') ||
                         ((DATA.kpi || {}).stress_limit != null);
   if (!DATA.risk_score && !_hasUserLimit && Object.keys(_yieldMap).length === 0) {
