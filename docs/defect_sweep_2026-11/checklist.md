@@ -115,4 +115,5 @@
 - [x] v57 꾸러미 추가 절 `check_v57_extra.sh` · `cmp_v57_extra.py` — 충격 덱 접촉 이름 · 키워드 · 힘 그대로, 에너지 판정(충격 25런 그대로 · shield_can FAIL → UNKNOWN). v56 → 로컬 어긋남 0
 - [x] v57 예행에서 찾은 꾸러미 가정 틀림 — DynaAnalysis 도 침식 덱(lasso 생존 표: 최대 3 · 첫 상태 74), erode7 세트 리포트도 erosion 키 — 기대값 고침
 - [x] 꾸러미 비교기 NaN — 양쪽 NaN 은 같다(a9 지적), 한쪽만 NaN 은 다름(놓치는 경우는 원래 없었다)
-- [ ] v57 로컬 예행 다시(HEAD 8b8d0f6, 시계열 포함) → 사용자 승인 → push · 굽기 요청
+- [x] v57 로컬 예행 다시(HEAD 8b8d0f6, 시계열 포함) — 본 절 · 추가 절 어긋남 0 → 사용자 승인(12-03) → `git push origin f44f44b:main`(7a210a5..f44f44b, a9 셋 포함) → pykoocae-53 에 굽기 요청
+- [ ] v57 배포 확인 — `check_v57.sh <새 SIF> v57` · `check_v57_extra.sh <새 SIF> v57` → `cmp_v57.py v56 v57` · `cmp_v57_extra.py v56 v57`
