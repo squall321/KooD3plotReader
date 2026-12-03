@@ -36,8 +36,9 @@
 - [ ] Q-NO-PLASTIC — 판정은 deep keyword_parser MaterialInfo.has_plasticity 한 곳(a9 안), sphere 가 parts[pid].plastic 을 싣는다(a9 사용자 결정 대기). 음수 안전망은 erode7 실측 뒤
 - [x] 캠페인 브리프 이름 <줄기>.campaign_brief.*(82cc3b7) — sphere report.html 곁 런 브리프 이름과 충돌, brief_query 는 런 브리프만
 - [x] MCP 도구 셋 — smarttwinmcp-c8 이 KooSlurm b9afc047 로 올림(result_brief · result_query · result_compare, 잡 소유 확인 · realpath 가둠)
-- [ ] v58 꾸러미 /data/koopark/Post_v58 — v57 기준 · 로컬 예행(이름 바꾼 뒤 다시) → 사용자에게 push · 굽기 여쭘
-- [ ] 알려진 것 — impact HTML(payload · js)의 안전율은 재료 카드 표만 읽어 --yield-stress 덮어쓰기를 모른다(소견 · report.json 과 갈림, 전부터) — 고칠지 여쭐 것
+- [x] v58 꾸러미 /data/koopark/Post_v58 — v57 기준 · 로컬 예행 어긋남 0 → 사용자 승인 → push f44f44b..80e6464(a9 셋 포함) → pykoocae-53 에 굽기 요청(12-03)
+- [ ] v58 배포 확인 — `check_v58.sh <새 SIF> v58_head` → `cmp_v58.py v57 v58_head local`
+- [ ] impact HTML(payload · js) 안전율이 --yield-stress 덮어쓰기를 모른다(전부터) — 사용자 결정 「고친다 — 다음 묶음」(12-03)
 - [ ] federate 어댑터
 
 ## P5. 질의 창구
