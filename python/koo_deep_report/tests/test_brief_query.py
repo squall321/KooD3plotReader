@@ -103,3 +103,12 @@ def test_show_returns_the_markdown(tmp_path, capsys):
     d = _folder(tmp_path)
     rc, out = _ask(capsys, "show", d)
     assert rc == 0 and out["answer"]["markdown"] == (d / "report.brief.md").read_text(encoding="utf-8")
+
+
+def test_campaign_brief_is_refused(tmp_path, capsys):
+    """런 브리프(koo.brief)가 아니면 거절 — 캠페인 브리프를 런 브리프로 읽지 않는다."""
+    d = tmp_path / "C"
+    d.mkdir()
+    (d / "report.brief.json").write_text(json.dumps({"format": "koo.campaign_brief", "format_version": 1}), encoding="utf-8")
+    rc, out = _ask(capsys, "parts", d)
+    assert rc == 2 and "캠페인" in out["error"]

@@ -106,7 +106,11 @@ def test_beside_writes_next_to_html_and_never_raises(tmp_path, capsys):
     jp.write_text(json.dumps(_impact()), encoding="utf-8")
     hp.write_text("<html></html>", encoding="utf-8")
     out = beside("impact", jp, hp)
-    assert out == tmp_path / "impact_report.brief.json" and (tmp_path / "impact_report.brief.md").is_file()
+    # 캠페인 브리프는 <줄기>.campaign_brief.* — sphere 의 report.html 곁에서도 런 브리프 report.brief.json 과 이름이 겹치지 않게
+    assert out == tmp_path / "impact_report.campaign_brief.json" and (tmp_path / "impact_report.campaign_brief.md").is_file()
+    hp2 = tmp_path / "report.html"
+    hp2.write_text("<html></html>", encoding="utf-8")
+    assert beside("impact", jp, hp2) == tmp_path / "report.campaign_brief.json" and not (tmp_path / "report.brief.json").exists()
     b = json.loads(out.read_text(encoding="utf-8"))
     assert b["source"]["report"]["sha256"] == hashlib.sha256(jp.read_bytes()).hexdigest()
     jp.write_text("{깨진", encoding="utf-8")

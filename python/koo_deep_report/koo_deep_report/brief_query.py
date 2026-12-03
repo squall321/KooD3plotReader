@@ -50,7 +50,11 @@ def _brief(folder) -> tuple[dict, dict]:
     p = Path(folder) / "report.brief.json"
     if not p.is_file():
         raise QueryError(f"브리프가 없다 — {p}")
-    return json.loads(p.read_text(encoding="utf-8")), {"file": str(p), "sha256": _sha256(p)}
+    b = json.loads(p.read_text(encoding="utf-8"))
+    if b.get("format") != "koo.brief":
+        raise QueryError(f"런 브리프(koo.brief)가 아니다 — {b.get('format')!r}" + (" (캠페인 브리프는 <줄기>.campaign_brief.json)"
+                                                                            if b.get("format") == "koo.campaign_brief" else ""))
+    return b, {"file": str(p), "sha256": _sha256(p)}
 
 
 def _part(b: dict, pid: int) -> dict:

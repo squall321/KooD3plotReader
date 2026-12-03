@@ -325,7 +325,7 @@ def main() -> None:
             print("[main] 온톨로지 꾸러미 모듈(koo_deep_report.ontology)이 없어 건너뜀", file=sys.stderr)
         else:
             beside("impact", json_path, html_out)
-        # AI 캠페인 브리프 — 같은 report.json 에서 파생, HTML 곁에 <줄기>.brief.json · .brief.md. 실패해도 리포트는 그대로다.
+        # AI 캠페인 브리프 — 같은 report.json 에서 파생, HTML 곁에 <줄기>.campaign_brief.json · .md. 실패해도 리포트는 그대로다.
         try:
             from koo_deep_report.brief_campaign import beside as brief_beside
         except ImportError:

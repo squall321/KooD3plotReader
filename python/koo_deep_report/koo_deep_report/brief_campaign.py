@@ -4,7 +4,8 @@
 - report.json 이 정본이다. 브리프는 고르기 · 집계(사분위 · 상위 N · 개수)와 품질 코드 · 정의만 더하고 새 숫자를 만들지 않는다.
   머리 source 에 report.json(과 HTML)의 sha256 — 숫자가 고쳐지는 곳은 report.json 하나다.
 - 온톨로지 꾸러미(`ontology.emit.beside`)와 같은 꼴로 리포트 도구가 JSON · HTML 을 다 쓴 뒤 `beside` 를 부른다 —
-  HTML 곁에 <줄기>.brief.json · <줄기>.brief.md. 실패해도 도구는 죽지 않는다(리포트가 정본).
+  HTML 곁에 <줄기>.campaign_brief.json · .md. 실패해도 도구는 죽지 않는다(리포트가 정본).
+  이름에 campaign 을 넣는다 — sphere 의 HTML 은 report.html 이라 <줄기>.brief.json 이면 런(deep) 브리프 report.brief.json 과 겹친다.
 - 크기는 런 수와 무관하다 — 분포, 위험 런 상위 TOP_N, 품질 코드별 런 수 + 런 키 TOP_N 개까지. 런 전체는 report.json 에 있고
   런 키(case_key)와 run_dir 로 내려간다(런의 deep 브리프가 있으면 그 경로).
 - 없는 값은 건너뛰고 세지 않는다(0 으로 채우지 않는다). 품질 코드는 docs/ai_readable_results_2026-11/quality-codes.md.
@@ -485,7 +486,7 @@ def _render(b: dict, rows: int) -> str:
 
 
 def beside(kind: str, json_path, html_path=None) -> Path | None:
-    """이미 쓴 리포트 JSON 으로 캠페인 브리프를 지어 HTML 곁(없으면 JSON 곁)에 <줄기>.brief.json · .brief.md 로 쓴다"""
+    """이미 쓴 리포트 JSON 으로 캠페인 브리프를 지어 HTML 곁(없으면 JSON 곁)에 <줄기>.campaign_brief.json · .md 로 쓴다"""
     try:
         jp = Path(json_path)
         hp = Path(html_path) if html_path else None
@@ -493,9 +494,9 @@ def beside(kind: str, json_path, html_path=None) -> Path | None:
             hp = None
         base = hp if hp is not None else jp
         b = build(kind, json.loads(jp.read_text(encoding="utf-8")), report_path=jp, html_path=hp)
-        out = base.with_name(base.stem + ".brief.json")
+        out = base.with_name(base.stem + ".campaign_brief.json")
         out.write_text(json.dumps(b, ensure_ascii=False, indent=1, allow_nan=False), encoding="utf-8")
-        base.with_name(base.stem + ".brief.md").write_text(render_md(b), encoding="utf-8")
+        base.with_name(base.stem + ".campaign_brief.md").write_text(render_md(b), encoding="utf-8")
         print(f"[brief] 캠페인 브리프 저장: {out}")
         return out
     except Exception as e:  # noqa: BLE001 — 리포트가 정본, 브리프 실패로 도구를 죽이지 않는다
