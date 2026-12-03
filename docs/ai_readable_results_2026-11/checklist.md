@@ -29,8 +29,9 @@
 ## P5. 질의 창구
 - [x] 읽기 전용 질의 `python3 -m koo_deep_report.brief_query` — show · parts · part · series · events · compare · worst(12ba392), 시험 여섯 · 실폴더 넷
 - [x] SmartTwinMCP 도구 셋 제안서 `mcp-tools-proposal.md`(420422e) → smarttwinmcp-c8 에 알림(12-03, 정본은 KooSlurm dashboard/smarttwin_mcp — 그 세션이 관리)
-- [ ] SIF 명령 이름 `koo_brief` — scripts/build_module.sh 래퍼(koo_ontology 꼴) · def %help · %test. **v57 굽기가 끝난 뒤**(굽기 중 scripts/ · apptainer/ 금지) → v58
-- [ ] v57 SIF 안에서 `python3 -m koo_deep_report.brief_query` 돌려 보고 smarttwinmcp-c8 에 결과 알림
+- [x] SIF 명령 이름 `koo_brief` — scripts/build_module.sh 래퍼(koo_ontology 꼴) · def %help · %test(0471b3b, 로컬 — v58 감). 래퍼 블록만 떼어 만든 래퍼로 --help · parts · 없는 파트 rc 2 확인
+- [x] v57 헤드 SIF(f44f44b) 안에서 `python3 -m koo_deep_report.brief_query` — parts · part · series · events · worst rc 0, 없는 파트 rc 2 → smarttwinmcp-c8 에 알림(12-03)
+- [ ] smarttwinmcp-c8 답 — 도구 셋을 그쪽이 올릴지, 초안을 여기서 쓸지
 
 ## P6. 평가
 - [ ] 골든 질문 세트(원장에서 기계로) · 정답률 · 지어낸 답 비율 · 판마다 회귀
