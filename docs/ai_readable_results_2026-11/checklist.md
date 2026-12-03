@@ -38,7 +38,7 @@
 - [x] MCP 도구 셋 — smarttwinmcp-c8 이 KooSlurm b9afc047 로 올림(result_brief · result_query · result_compare, 잡 소유 확인 · realpath 가둠)
 - [x] v58 꾸러미 /data/koopark/Post_v58 — v57 기준 · 로컬 예행 어긋남 0 → 사용자 승인 → push f44f44b..80e6464(a9 셋 포함) → pykoocae-53 에 굽기 요청(12-03)
 - [ ] v58 배포 확인 — `check_v58.sh <새 SIF> v58_head` → `cmp_v58.py v57 v58_head local`
-- [ ] impact HTML(payload · js) 안전율이 --yield-stress 덮어쓰기를 모른다(전부터) — 사용자 결정 「고친다 — 다음 묶음」(12-03)
+- [x] impact HTML(payload · js) 안전율이 --yield-stress 덮어쓰기를 모르던 것 — yields_for_judgment 하나로(b32a9b4, 로컬 · 다음 묶음). 골든은 js 39자 차이만 확인 뒤 다시 기록
 - [ ] federate 어댑터
 
 ## P5. 질의 창구
