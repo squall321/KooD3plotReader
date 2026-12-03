@@ -25,7 +25,8 @@
 
 ## P4. 캠페인 브리프
 - [x] 설계 — report.json 에서만 파생(sha256), 온톨로지처럼 `brief_campaign.beside(kind, json_path, html_path)` 로 HTML 곁 <줄기>.brief.json · .md, 크기는 런 수와 무관(분포 · 상위 N · 품질 코드별 런 수 + 런 키 일부) — a9 에 알림(12-03)
-- [ ] impact 어댑터 — 시험 먼저(합성 · 1,144 규모 · beside), impact CLI 에 호출 한 줄, Test_Impact_A 실데이터 독립 대조
+- [x] impact 어댑터(98b0c6d) · impact CLI 호출 한 줄(1911b24) — 시험 여덟, Test_Impact_A 독립 대조 31곳 0 · md 6.3 KB
+- [x] 길에 본 결함 — impact 항복 초과 소견이 가속도 최대 위치의 응력만 보던 것(9b2b29a), report.json 에 판정 yield_exceedances(8429815)
 - [ ] sphere 어댑터 — a9 와 무엇을 고를지 맞춘 뒤
 - [ ] federate 어댑터
 

@@ -86,3 +86,21 @@
 - **낡은 원장** — 브리프의 source.analysis_result.sha256 과 지금 원장이 다르면 warning(브리프를 다시 만들 것).
 - **compare · worst 의 지표** — σ_vm · ε_p · 변위(클수록 나쁨) · 안전율(작을수록 나쁨). 값이 없는 폴더는 순위 맨 뒤에 사유와 함께.
 - **다음** — SIF 에 `koo_brief` 명령 이름(apptainer 래퍼 — pyKooCAE 굽기와 맞출 것), SmartTwinMCP 도구 삼종은 그 저장소 세션과 계약을 맞춘다.
+
+## 2026-12-03 P4 캠페인 브리프 — impact
+
+- **관계(a9 와 맞춤)** — report.json 에서만 파생, 새 숫자 없음(고르기 · 집계), 출처 sha256. 온톨로지 꾸러미와 형제(같은 report.json, 소비자만 다르다).
+  내는 법도 온톨로지와 같은 `beside(kind, json_path, html_path)` — 도구가 JSON · HTML 을 쓴 뒤 한 줄. 크기는 런 수와 무관(1,144런 시험 md ≤ 8 KB).
+- **판정을 복제하지 않는다(a9 지적)** — 항복 초과를 브리프가 `peak_stress > 항복` 으로 다시 셈하면 같은 공식이 하나 더 생긴다.
+  impact analyzer 에 판정 함수 `yield_exceedances` 하나를 두고 소견 · report.json 둘 다 그것을 쓰게 했다. 브리프는 report.json 의 결과만 읽는다.
+  옛 report.json(그 키 없음)은 세지 않고 Q-NO-LIMIT 에 「옛 report.json」 사유.
+- **길에 본 결함(9b2b29a)** — impact 소견의 항복 검사가 파트마다 가속도 최대 위치의 응력만 봤다. 응력 최대가 다른 위치에서 항복을 넘으면 놓치고,
+  가속도를 못 잰 파트는 검사를 건너뛰었다. 이제 파트마다 응력이 가장 큰 초과 위치.
+- **임팩터 파트 제외** — 실측 최대 σ_vm · 최대 변위가 임팩터 자신(변위 4.905 mm = 4905 mm/s × 1 ms 자유 이동)이었다. 리포트 HTML 의 C3 규칙과 같이 뺐다.
+- **충격 안 보인 런** — 16/25 가 노이즈(σ_vm 0.1357)라 전체 분포의 중앙값이 노이즈다. 전체 분포와 함께 충격 보인 런만의 분포를 싣는다(리포트 자신의 impact_visible 판정으로 고르기만).
+  최대값이 FAIL · 충격 안 보인 런에서 나왔으면 그 표시를 핵심 줄에 붙인다.
+- **peak_g** — 이름과 달리 덱 단위 가속도(mm/s²)라 「가속도」 로 싣고 정의에 적었다. 단위계를 못 정했으면(units "") 라벨을 믿지 않고 「덱 단위」.
+- **Q-LOAD** — load_issues 의 pos_name 은 pos_id 와 다른 이름(DOE_001 vs F5_DOE_001)이라 런 키로 쓰지 않고 종류별 개수만.
+- **sphere 차례에 a9 가 미리 준 것** — 런 키는 run_folder(이름표 angle.name), 머리에 unit_system {detected, note}(옛 report.json 은 「단위 미상」),
+  안전율은 `koo_sphere_report.yield_map.evaluate` 를 부를 것(complete=False 를 잃지 말 것), sha256 은 실제 읽은 파일(--from-json 이면 _regenerated.json),
+  런 고르기 기준은 런의 최소 안전율.

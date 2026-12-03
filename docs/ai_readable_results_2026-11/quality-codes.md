@@ -11,6 +11,8 @@
 | `Q-NO-LIMIT` | 한계 응력이 없어 안전율을 내지 않았다 | 런 | 모든 파트의 `safety_factor` 가 None(재료 카드 항복 없음 · `--yield-stress` 없음) |
 | `Q-ERODED` | 침식 — 지운 요소는 응력 · 변형률 통계에서, 떨어져 나간 절점은 운동 지표에서 뺐다 | 런 | 분석기 `analysis_result.json` 머리 `metadata.erosion`(한 상태 최대 삭제 수 · 첫 삭제 시각 · 상태) |
 | `Q-SOLVER` | 해석 품질 경고 · 실패 — 에너지 균형이 산업 기준을 넘었다. 또는 판정하지 못했다(문장이 「판정하지 못했다 — 사유」) | 런 | glstat(ASCII, 없으면 binout 의 glstat) → `koo_impact_report.solver_quality`(총에너지 표류 2 · 5 %, 모래시계 10 · 20 %, 미끄럼 에너지 5 · 10 %) WARN · FAIL. 판정 불가 — glstat 없음 · 주기 0 · UNKNOWN(정지에서 시작한 런 등) · 검출기 없음 |
+| `Q-NO-IMPACT` | 충격이 glstat 창에 안 보인 런 — 임팩터가 닿지 않았을 수 있고 응답은 노이즈 수준일 수 있다 | 캠페인(런 수 · 런 키) | impact report.json `solver_quality[런].summary.impact_visible` false |
+| `Q-LOAD` | 적재 진단 — 일부 런 · 파트 값이 빠졌거나 제한이 있다(종류별 개수) | 캠페인 | impact report.json `load_issues`(kind · pos_name · msg) |
 | `Q-TRUNC` | 시계열이 잘려 피크 요소 번호가 없다 — 피크 값 · 시각은 전 상태 기준 그대로 | 파트 | deep `PartSummary.peak_element_reason` 이 「시계열 잘림」(옛 analysis_result.json — 분석기는 63577f5 부터 자르지 않는다). 다른 사유로 요소 번호가 없으면 Q-UNMEASURED |
 
 **앞으로 넣을 것(P2 남은 일)** — `Q-NAN`(비정상 값 — 해석이 산 요소에서 발산한 값, 예: erode7 산 요소 절점 속도 7.6e11 mm/s),
