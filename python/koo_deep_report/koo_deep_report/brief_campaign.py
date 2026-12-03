@@ -229,10 +229,14 @@ def _sphere(report: dict) -> dict:
             if lim:
                 limits[int(pid_s)] = lim
     runs = report.get("results_summary") or report.get("results") or []
-    # peak_plastic_strain 별칭(2026-09-04)이 없는 report.json 은 2026-09 무결성 수선 전 빌드다 — 그 빌드의 ε_p 는 잘못 읽은 값이었다
-    # (a9 확인 12-03: Test_006 옛 CSV [-133.6, 50.9] vs 독립 해석 [-0.0047, 0.0045]). 측정으로 싣지 않는다
+    # ε_p 를 믿을 출처 — peak_plastic_strain 별칭(2026-09-04)이 없으면 2026-09 무결성 수선 전 빌드(그 빌드의 ε_p 는 잘못 읽은 값 —
+    # a9 확인 12-03: Test_006 옛 CSV [-133.6, 50.9] vs 독립 해석 [-0.0047, 0.0045]). 별칭은 sphere --from-json 이 옛 자료에도 달아 주니
+    # 분석기 빌드 기록(tool_builds — 2026-10-31 부터, --from-json 은 입력에 있던 것만 옮긴다)도 있어야 출처를 확인한 것으로 본다
     pds = [pd for r in runs for pd in (r.get("parts") or {}).values() if isinstance(pd, dict)]
-    legacy = any("peak_strain" in pd for pd in pds) and not any("peak_plastic_strain" in pd for pd in pds)
+    has_strain = any("peak_strain" in pd for pd in pds)
+    no_alias = has_strain and not any("peak_plastic_strain" in pd for pd in pds)
+    no_builds = has_strain and not report.get("tool_builds")
+    legacy = no_alias or no_builds
     metrics = tuple(m for m in SPHERE_METRICS if not (legacy and m[0] == "peak_strain"))
     cases: dict[str, dict] = {}
     for r in runs:
@@ -316,9 +320,12 @@ def _sphere(report: dict) -> dict:
     no_vm = [k for k in order if "von_mises" not in cases[k]]
     if no_vm:
         flag("Q-UNMEASURED", no_vm, f"응력 값이 없는 런 {len(no_vm)}/{n_all} — 분포 · 순위에서 빠졌다")
-    if legacy:
+    if no_alias:
         flag("Q-LEGACY", [], "옛 report.json(peak_plastic_strain 별칭 없음 — 2026-09 분석기 무결성 수선 전 빌드) — 그 빌드의 ε_p 는 잘못 읽은 값이라 "
              "측정으로 읽지 말 것(Test_006 에서 독립 해석과 여섯 자릿수 어긋남). 핵심 · 분포에서 뺐다. 다른 수치도 다시 후처리해 확인할 것")
+    elif no_builds:
+        flag("Q-LEGACY", [], "분석기 빌드 기록(tool_builds)이 없다 — 2026-10-31 전 산출이거나 그 재생성본(--from-json 은 옛 자료에도 별칭을 단다)이라 "
+             "ε_p 의 출처(무결성 수선 뒤 빌드인지)를 확인할 수 없다. 핵심 · 분포에서 뺐다")
 
     sp = report.get("simulation_params") or {}
     return {
@@ -327,6 +334,7 @@ def _sphere(report: dict) -> dict:
                      "angular_spacing_deg": report.get("angular_spacing_deg"),
                      "sphere_coverage": report["sphere_coverage"] * 100 if _num(report.get("sphere_coverage")) else None,
                      "drop_height": sp.get("drop_height"), "t_final": sp.get("t_final"), "ranking_rule": rule,
+                     "tool_builds": dict(list((report.get("tool_builds") or {}).items())[:5]) or None,
                      "units": {"system": (us or {}).get("id") or "", "detected": detected, "note": note,
                                "g_factor": (us or {}).get("g_factor"),
                                **{x: labels.get(x, "덱 단위") for x in ("stress", "disp")},
@@ -381,6 +389,7 @@ def _render(b: dict, rows: int) -> str:
               f"- 단위계 {u['system'] or '미상'}({'판정됨' if u['detected'] else '판정 못 함'}) — 응력 {u['stress']} · 가속도 {u['acc']} · 변위 {u['disp']} · 끝 시각 {_fmt(c['t_final'])}"]
         if u["note"]:
             L.append(f"- 단위 메모 — {u['note']}")
+        L.append("- 분석기 빌드 " + (" · ".join(f"{k} {v}런" for k, v in c["tool_builds"].items()) if c.get("tool_builds") else "기록 없음(2026-10-31 전 산출이거나 그 재생성본)"))
         L.append(f"- 위험 런 순위 규칙 {c['ranking_rule']} — "
                  + ("런의 최소 안전율(작은 순)" if c["ranking_rule"] == "min_safety_factor" else "한계가 없어 런의 최대 σ_vm(큰 순)"))
     else:

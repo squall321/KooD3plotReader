@@ -28,6 +28,7 @@ def _sphere(n=4, limits=None, unit=True):
     if unit:                                    # 새 형식 — 유효 소성 변형률이면 peak_plastic_strain 별칭이 함께 실린다
         for r in runs:
             r["parts"]["1"]["peak_plastic_strain"] = r["parts"]["1"]["peak_strain"]
+        d["tool_builds"] = {"f44f44b": n}   # 2026-10-31 부터 — 런마다 분석기 빌드
         d["unit_system"] = {"id": "ton-mm-s", "g_factor": 9810.0, "detected": True, "note": ""}
         d["unit_labels"] = {"acc": "G", "stress": "MPa", "strain": "", "disp": "mm"}
     if limits is not None:
@@ -77,3 +78,17 @@ def test_sphere_scale_and_markdown():
     assert b["worst_cases"][0]["case_key"] == "Run_1144"                      # 파트 1 응력 10i 가 가장 크다
     for s in ("sphere", "P1144", "Run_1144", "순위 규칙", "max_von_mises", "G"):
         assert s in md, s
+
+
+def test_regenerated_old_report_is_still_legacy():
+    """a9 발견 — sphere --from-json 은 옛 자료에도 peak_plastic_strain 별칭을 단다. 별칭만 보면 옛 빌드 값이 새것처럼 보인다.
+    분석기 빌드 기록(tool_builds — --from-json 은 입력에 있던 것만 옮긴다)이 없으면 ε_p 의 출처를 확인할 수 없다 — 싣지 않는다."""
+    d = _sphere(unit=False)
+    for r in d["results_summary"]:
+        r["parts"]["1"]["peak_plastic_strain"] = r["parts"]["1"]["peak_strain"]            # 재생성이 단 별칭
+    d["unit_system"] = {"id": "", "g_factor": 9810.0, "detected": False, "note": "이 사이드카에는 단위계 기록이 없어"}
+    b = build("sphere", d)
+    q = {x["code"]: x for x in b["quality"]}
+    assert "plastic_strain" not in b["key"] and "tool_builds" in q["Q-LEGACY"]["message"]
+    d["tool_builds"] = {"f44f44b": 4}
+    assert "plastic_strain" in build("sphere", d)["key"]
