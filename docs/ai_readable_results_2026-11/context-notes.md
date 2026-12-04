@@ -176,3 +176,10 @@
 - **비교기 원칙(a9 제안 채택)** — 입력 파싱은 제품 도구(keyword_parser)로, 독립은 판정 논리(탄성 이름 · 번호 목록)에만. 손수 다시 파싱하는 중간 지대는
   독립성은 거의 안 늘고 거짓 양성만 는다(이번에 *MAT_ADD_EROSION 의 MID 를 재료 이름으로 덮어써 airbag 탄성 25 로 셌다 — 판정은 35 로 맞았다).
   파서가 통째로 틀린 경우는 lasso 같은 다른 구현과 맞댄다.
+
+## 2026-12-04 판정 꾸러미 공통 절 — sphere CLI 를 늘 넣는다(a9 지적)
+
+- v59 꾸러미는 sphere 브리프를 `brief_campaign.build` 로 직접 불러(sphere_brief.py) CLI(`koo_sphere_report --from-json`)를 안 탔다.
+  그 CLI 가 a9 의 `beside` 한 줄을 타는 유일한 경로라, 그 줄이 지워지거나 깨져도 꾸러미는 「어긋남 0」 을 냈을 것이다(v59 에 실제 구멍은 없었다 — a9 가 배포 SIF 로 직접 확인).
+- **정함** — 다음 판부터 꾸러미에 sphere CLI 절(v58 의 3b 꼴: `--from-json … -o <태그>/sphere_cli/report.html --json …`, 브리프 파일 있음 · report.brief.json 없음 ·
+  출처 sha256 · v57 이전 기준선에 브리프 없음)을 늘 넣는다 — 꾸러미 쪽(이 세션) 몫. a9 의 thin_check.sh 는 그 위 한 겹.
