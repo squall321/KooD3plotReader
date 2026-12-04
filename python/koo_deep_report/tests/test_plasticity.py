@@ -104,3 +104,6 @@ def test_brief_groups_no_plastic_parts(tmp_path):
     assert b["key"]["max_plastic_strain"]["part_id"] == 2 and b["key"]["max_plastic_strain"]["value"] == 0.27
     assert not any(x["code"] == "Q-UNMEASURED" and "소성 변형률" in x["message"] and x["part_id"] in (1, 3, 4) for x in b["quality"])
     assert "Q-NO-PLASTIC" in render_md(b)
+    # 값 칸에도 사유가 붙는다 — 응력 · 변위 칸처럼(MCP result_query part 가 값과 사유를 한자리에서 보게)
+    pp = {x["part_id"]: x["peak"]["plastic_strain"] for x in b["parts"]}
+    assert pp[2] == {"value": 0.27, "unit": "-"} and "정의되지 않는다" in pp[1]["reason"] and "음수" in pp[3]["reason"]

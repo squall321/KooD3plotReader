@@ -180,7 +180,7 @@ def build(result, output_dir: Path | None = None) -> dict:
     for p in ordered:
         peak = {"von_mises": _val(p.peak_stress, units["stress"], time=p.time_of_peak_stress, element_id=p.peak_element_id,
                                   reason=p.peak_stress_reason or None),
-                "plastic_strain": _val(p.peak_strain, "-"),
+                "plastic_strain": _val(p.peak_strain, "-", reason=p.peak_strain_reason or None),
                 "displacement": _val(p.peak_disp_mag, units["length"], node_id=p.peak_disp_node, reason=p.peak_disp_reason or None),
                 "acceleration": _val(p.peak_acc_mag, acc_unit)}
         if p.peak_max_principal is not None:
