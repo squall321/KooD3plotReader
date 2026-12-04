@@ -28,3 +28,13 @@ def test_report_json_carries_plasticity_and_negatives(tmp_path):
     save_json(rep, str(tmp_path / "report.json"))
     d = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert d["part_plasticity"] == {"1": False} and d["strain_negative"] == [["F5_DOE_001", 2]]
+
+
+def test_global_peaks_says_unmeasured_not_zero():
+    """ε_p 가 모두 빠지면(탄성 덱) 「Global peaks」 소견이 ε=0.0000 이 아니라 미계측이라고 쓴다 — 없는 값을 0 으로 꾸미지 않는다."""
+    from koo_impact_report.analyzer import generate_findings
+    pos = ImpactPosition("F5_DOE_001", "F5", 0.0, 0.0)
+    rep = ImpactReport(project_name="T", parts=[PartInfo(part_id=1, part_name="A")], positions_by_face={"F5": [pos]},
+                       results=[PairResult(face="F5", position=pos, part_id=1, peak_g=10.0, peak_stress=5.0, peak_strain=None, peak_disp=0.1)])
+    g = next(f for f in generate_findings(rep) if f.title == "Global peaks")
+    assert "ε=미계측" in g.detail and "σ=5.000e+00" in g.detail

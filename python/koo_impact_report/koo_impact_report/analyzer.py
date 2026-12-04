@@ -197,13 +197,14 @@ def compute_centroid(part_id: int, results: list[PairResult],
 # Findings generation
 # ---------------------------------------------------------------------------
 
-def _global_max(results: list[PairResult]) -> dict[str, float]:
+def _global_max(results: list[PairResult]) -> dict[str, float | None]:
     return {
-        # 미계측(None)은 빼고 최대를 구한다 — 0 으로 채우면 통계가 끌린다.
-        "peak_g":      max(_metric_values(results, "peak_g"),      default=0.0),
-        "peak_stress": max(_metric_values(results, "peak_stress"), default=0.0),
-        "peak_strain": max(_metric_values(results, "peak_strain"), default=0.0),
-        "peak_disp":   max(_metric_values(results, "peak_disp"),   default=0.0),
+        # 미계측(None)은 빼고 최대를 구한다 — 0 으로 채우면 통계가 끌린다. 값이 하나도 없으면 None(「0 으로 쟀다」 가 아니다 —
+        # 탄성 덱은 ε_p 가 전부 빠져 「ε=0.0000」 으로 찍혔다)
+        "peak_g":      max(_metric_values(results, "peak_g"),      default=None),
+        "peak_stress": max(_metric_values(results, "peak_stress"), default=None),
+        "peak_strain": max(_metric_values(results, "peak_strain"), default=None),
+        "peak_disp":   max(_metric_values(results, "peak_disp"),   default=None),
     }
 
 
@@ -348,8 +349,8 @@ def generate_findings(
         severity=Severity.INFO,
         title="Global peaks",
         detail=(
-            f"peak_g={gmax['peak_g']:.3e}, σ={gmax['peak_stress']:.3e}, "
-            f"ε={gmax['peak_strain']:.4f}, d={gmax['peak_disp']:.3e}"
+            f"peak_g={_fmt_opt(gmax['peak_g'], '.3e')}, σ={_fmt_opt(gmax['peak_stress'], '.3e')}, "
+            f"ε={_fmt_opt(gmax['peak_strain'], '.4f')}, d={_fmt_opt(gmax['peak_disp'], '.3e')}"
         ),
         recommendation="",
     ))
