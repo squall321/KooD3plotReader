@@ -36,6 +36,8 @@
 - [x] Q-NO-PLASTIC(사용자 「ㄱㄱ」 12-03) — 파서 has_plasticity 삼값(e97c189), deep 파트 요약 · result.json 사유 · 브리프(a305913), impact 적재기 · report.json(9046ad4),
       캠페인 브리프 impact · sphere(a0837ec). 실데이터 erode7(24 탄성 전부 뺌) · airbag(소성 25 남고 탄성 35 뺌) · Test_Impact_A(625쌍 전부 뺌)
 - [ ] sphere report.json parts[pid].plastic · strain_min — a9 사용자 승인 대기(브리프는 키가 있을 때만 쓴다)
+- [x] push 80e6464..20fbd5d(사용자 승인 12-04, a9 문서 셋 포함)
+- [ ] v59 꾸러미 /data/koopark/Post_v59 — deep erode7 · airbag(덱 직접 읽기로 탄성 파트 독립 판정), impact 두 번(HTML 판정값), sphere 회귀 → 예행 → 굽기 여쭘
 - [x] 캠페인 브리프 이름 <줄기>.campaign_brief.*(82cc3b7) — sphere report.html 곁 런 브리프 이름과 충돌, brief_query 는 런 브리프만
 - [x] MCP 도구 셋 — smarttwinmcp-c8 이 KooSlurm b9afc047 로 올림(result_brief · result_query · result_compare, 잡 소유 확인 · realpath 가둠)
 - [x] v58 꾸러미 /data/koopark/Post_v58 — v57 기준 · 로컬 예행 어긋남 0 → 사용자 승인 → push f44f44b..80e6464(a9 셋 포함) → pykoocae-53 에 굽기 요청(12-03)
