@@ -40,7 +40,9 @@
 - [x] v59 꾸러미 /data/koopark/Post_v59 — v58 기준 · 로컬 예행 어긋남 0(12-04). 예행에서 찾아 고침: impact 「Global peaks」 ε=0.0000 0 위장(d73d650),
       비교기의 손수 덱 파싱 거짓 양성(*MAT_ADD_EROSION) → 덱 읽기는 제품 파서, 판정 규칙만 독립(a9 제안)
 - [x] v59 push 20fbd5d..7732fc5(사용자 승인 12-04, a9 노트 포함) · pykoocae-53 에 굽기 요청
-- [ ] v59 배포 확인 — `check_v59.sh <새 SIF> v59_head` → `cmp_v59.py v58 v59_head local`
+- [x] v59 배포 확인 — 헤드 SIF(7732fc5, fd650984…) `v59_head` 어긋남 0 · 로컬 예행과 같음(12-04). pykoocae 판정 · Drive · 메일 끝
+- [x] MCP 소비 확인(포털 · pykoocae 지적) — koo_brief 응답에 탄성 파트 ε_p null + Q-NO-PLASTIC(part_ids) → smarttwinmcp-c8 에 알림
+- [ ] 다음 묶음(v60 감) — 브리프 ε_p 값 칸에 reason(cbd248a, 로컬)
 - [x] 캠페인 브리프 이름 <줄기>.campaign_brief.*(82cc3b7) — sphere report.html 곁 런 브리프 이름과 충돌, brief_query 는 런 브리프만
 - [x] MCP 도구 셋 — smarttwinmcp-c8 이 KooSlurm b9afc047 로 올림(result_brief · result_query · result_compare, 잡 소유 확인 · realpath 가둠)
 - [x] v58 꾸러미 /data/koopark/Post_v58 — v57 기준 · 로컬 예행 어긋남 0 → 사용자 승인 → push f44f44b..80e6464(a9 셋 포함) → pykoocae-53 에 굽기 요청(12-03)
