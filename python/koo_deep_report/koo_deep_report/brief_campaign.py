@@ -1,4 +1,4 @@
-# 캠페인 리포트 JSON(impact — 앞으로 sphere · federate)에서 AI 브리프를 파생 — report.json 이 정본, 크기는 런 수와 무관
+# 캠페인 리포트 JSON(impact · sphere · federate 비교)에서 AI 브리프를 파생 — 리포트가 정본, 크기는 런 수와 무관
 """계획 docs/ai_readable_results_2026-11/plan.md 의 P4.
 
 - report.json 이 정본이다. 브리프는 고르기 · 집계(사분위 · 상위 N · 개수)와 품질 코드 · 정의만 더하고 새 숫자를 만들지 않는다.
@@ -9,6 +9,8 @@
 - 크기는 런 수와 무관하다 — 분포, 위험 런 상위 TOP_N, 품질 코드별 런 수 + 런 키 TOP_N 개까지. 런 전체는 report.json 에 있고
   런 키(case_key)와 run_dir 로 내려간다(런의 deep 브리프가 있으면 그 경로).
 - 없는 값은 건너뛰고 세지 않는다(0 으로 채우지 않는다). 품질 코드는 docs/ai_readable_results_2026-11/quality-codes.md.
+- federate 는 리비전 비교 dict(koo_federate_report.compare.build_comparison)가 정본이다. HTML 이 그 dict 를 통째로 품으니
+  JSON(--json)이 없으면 출처는 HTML 의 sha256 — 도구가 dict 를 `beside(..., report=)` 로 넘긴다.
 """
 from __future__ import annotations
 
@@ -60,6 +62,25 @@ DEFINITIONS_IMPACT = {
     "solver": "런마다 glstat 에너지 균형 판정(PASS · WARN · FAIL · UNKNOWN) — impact solver_quality",
     "impact_visible": "glstat 창 안에서 운동 에너지가 실제로 변했는가 — false 면 임팩터가 닿지 않았을 가능성",
 }
+
+
+DEFINITIONS_FEDERATE = {
+    "revision": "리비전 하나 = 같은 시험 축을 다른 설계 · 해석으로 돌린 리포트 하나(revisions[].path). 기준(baseline) 대비로 잰다",
+    "cell": "비교 축의 한 점 — impact 는 임팩터 위치, sphere 는 낙하 방향(roll · pitch · yaw). 리비전마다 공통 격자에 맞춘다. 셀 값은 그 셀 파트들의 최악",
+    "true_peak": "리비전 원본(공통 격자로 맞추기 전) 셀 값의 최악 — 리포트 HTML 의 「참피크 (실측)」. 미판정 셀도 포함해 고른다 — "
+                 "그 셀이 미판정이면 cell_gated true(충격 안 보임 · 해석 FAIL 셀의 값일 수 있다)",
+    "grid_worst": "공통 격자 셀 값의 최악 — 보간 · 최근접 대체가 섞이면 참피크보다 낮을 수 있다",
+    "delta_pct": "기준 대비 변화율(%) — 악화량 기준이라 + 가 나빠짐. 압축측 지표(σ3 · ε3)는 값이 음수라 더 음수가 될수록 +",
+    "cells_delta": "셀마다 기준 대비 Δ% — 개선(< 0) · 악화(> 0) · 같음(= 0) 셀 수, 중앙(정렬한 값의 n//2 번째 — 리포트 HTML 요약과 같은 규칙) · "
+                   "최대 개선 · 최대 악화. 미판정 셀은 세지 않는다",
+    "gated": "미판정 셀 — 한 리비전이라도 값이 없거나 신뢰 게이트(충격 안 보임 · 해석 FAIL)를 못 넘은 셀. 그 셀의 Δ 는 내지 않고, "
+             "파트 최악 집계에서도 모든 리비전에서 똑같이 뺀다",
+    "part_worst": "파트의 리비전별 최악 — 미판정이 아닌 셀에서만. 순위 1 = 그 리비전에서 가장 나쁜 파트",
+    "behavior": "impact 거동 분류(no-contact · bounce · rebound)가 기준과 달라진 셀 — 그 셀의 Δ 는 다른 물리 상태끼리의 비교다",
+    "findings_diff": "리포트 소견을 기준과 맞대어 — 신규 · 해소 · 유지 · 수치 변동(같은 소견의 숫자만 바뀜)",
+}
+#: federate 엔진 경고 코드 → 뜻이 같은 공용 품질 코드. 나머지는 Q-COMPARE(원 코드는 cause)
+FEDERATE_CODES = {"unit_unknown": "Q-UNIT", "unit_unlabeled": "Q-UNIT", "legacy_strain": "Q-LEGACY"}
 
 
 def _quartiles(vals: list[float]) -> dict | None:
@@ -376,9 +397,165 @@ def _sphere(report: dict) -> dict:
     }
 
 
+def _at(xs, i):
+    return xs[i] if isinstance(xs, list) and 0 <= i < len(xs) else None
+
+
+def _campaign_brief_near(path, kind) -> str | None:
+    """리비전 입력 곁의 그 종류(impact · sphere) 캠페인 브리프 — 없으면 None.
+    producer.kind 로 거른다 — federate 출력 폴더가 입력 폴더와 같으면 federate 브리프 자신이 곁에 있다."""
+    if not path:
+        return None
+    for hit in sorted(Path(str(path)).parent.glob("*.campaign_brief.json")):
+        try:
+            if (json.loads(hit.read_text(encoding="utf-8")).get("producer") or {}).get("kind") == kind:
+                return str(hit)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _federate(report: dict) -> dict:
+    """federate 비교 dict — 리비전별 최악(참피크) · 셀 Δ · 악화한 셀 · 파트 · 거동 전이 · 소견 변화 · 품질(미판정 셀 + 엔진 경고)"""
+    from koo_federate_report.models import METRIC_COMPRESSIVE, METRIC_UNIT_AXIS
+    kpi = report.get("kpi") or {}
+    revs = report.get("revisions") or []
+    n = len(revs)
+    base = int(report.get("baseline_idx") or 0)
+    others = [i for i in range(n) if i != base]
+    metric = report.get("metric") or kpi.get("metric") or "g"
+    labels = [str(r.get("label") or f"리비전 {i + 1}") for i, r in enumerate(revs)]
+    # 가속도 비교는 리포트 HTML 처럼 G 로(값 ÷ g_divisor) — 사람이 보는 숫자와 같게. 다른 지표는 엔진 값 그대로
+    gdiv = report.get("g_divisor") if metric == "g" and _num(report.get("g_divisor")) else None
+    axis = METRIC_UNIT_AXIS.get(metric, "")
+    unit = "G" if gdiv else ((report.get("unit_labels") or {}).get(axis) or ("-" if axis == "strain" else "단위 미상"))
+
+    def show(v):
+        return (v / gdiv if gdiv else float(v)) if _num(v) else None
+
+    def worst_delta(ds):
+        vals = [d for d in (_at(ds, i) for i in others) if _num(d)]
+        return max(vals) if vals else None
+
+    cov = (report.get("coverage") or {}).get("per_rev") or []
+    prov = report.get("provenance") or []
+    rev_rows = []
+    for i, r in enumerate(revs):
+        pv, cv = _at(prov, i) or {}, _at(cov, i) or {}
+        path = r.get("path") or pv.get("path")
+        rev_rows.append({"label": labels[i], "is_baseline": i == base, "project": r.get("project"), "path": path,
+                         "n_cells": r.get("n_cells"), "n_parts": r.get("n_parts"), "n_unmatched_parts": len(r.get("unmatched_parts") or []),
+                         "measured_pct": cv.get("measured_pct"), "coverage_pct": cv.get("coverage_pct"),
+                         "tool": pv.get("tool"), "tool_version": pv.get("tool_version"),
+                         "campaign_brief": _campaign_brief_near(path, report.get("kind"))})
+    grid = report.get("coverage") or {}
+    cells = report.get("cells") or []
+    campaign = {"kind": "federate", "data_kind": report.get("kind"),
+                "project": (revs[base].get("project") or labels[base]) if revs else "",
+                "metric": metric, "metric_label": kpi.get("metric_label") or metric, "unit": unit, "g_divisor": gdiv,
+                "compressive": metric in METRIC_COMPRESSIVE, "n_revisions": n, "baseline": labels[base] if revs else None,
+                "revisions": rev_rows,
+                "grid": {"n_cells": kpi.get("n_cells", len(cells)), "n_comparable": kpi.get("n_comparable"), "n_gated": kpi.get("n_gated"),
+                         "comparable_pct": kpi.get("comparable_pct"), "trust_gate": kpi.get("trust_gate"),
+                         "mode": grid.get("mode"), "mode_effective": grid.get("mode_effective"), "grid_source": grid.get("grid_source")}}
+
+    tp, tpc, tpd, gw = (kpi.get(k) or [] for k in ("true_peak_per_rev", "true_peak_cell", "true_peak_delta_pct", "worst_per_rev"))
+    # 참피크는 원본 셀 전부에서 고른다(미판정 셀 포함) — 그 셀이 미판정이면 표시한다. 공통 격자에 없는 셀이면 None(모른다)
+    on_grid = {str(x): bool(c.get("gated")) for c in cells for x in (c.get("key"), c.get("label")) if x}
+    per = [{"label": labels[i], "is_baseline": i == base,
+            "true_peak": {"value": show(_at(tp, i)), "cell": _at(tpc, i), "delta_pct": _at(tpd, i),
+                          "cell_gated": on_grid.get(str(_at(tpc, i)))} if _num(_at(tp, i)) else None,
+            "grid_worst": show(_at(gw, i))} for i in range(n)]
+
+    # 셀 Δ — 리포트 HTML 요약 문장과 같은 규칙(개선 < 0 · 악화 > 0, 중앙 = 정렬한 값의 n//2 번째)
+    cells_delta = []
+    for i in others:
+        sv = sorted(d for d in (_at(c.get("delta_pct"), i) for c in cells) if _num(d))
+        cells_delta.append({"label": labels[i], "n_judged": len(sv), "n_improved": sum(1 for v in sv if v < 0),
+                            "n_worsened": sum(1 for v in sv if v > 0), "n_same": sum(1 for v in sv if v == 0),
+                            "median_pct": sv[len(sv) // 2] if sv else None, "min_pct": sv[0] if sv else None, "max_pct": sv[-1] if sv else None})
+
+    def cell_row(c):
+        pr = c.get("per_rev") or []
+        row = {"key": c.get("key"), "label": c.get("label"), "category": c.get("category"),
+               **({"roll": c.get("roll"), "pitch": c.get("pitch"), "yaw": c.get("yaw")} if report.get("kind") == "sphere"
+                  else {"x": c.get("x"), "y": c.get("y")}),
+               "values": [show((_at(pr, i) or {}).get("value")) for i in range(n)],
+               "delta_pct": [_at(c.get("delta_pct"), i) for i in range(n)]}
+        beh = [(_at(pr, i) or {}).get("behavior") for i in range(n)]
+        if any(beh):
+            row["behavior"] = beh
+        return row
+
+    worse = sorted((c for c in cells if (worst_delta(c.get("delta_pct")) or 0) > 0),
+                   key=lambda c: (-worst_delta(c.get("delta_pct")), str(c.get("key"))))
+    parts = report.get("parts") or []
+
+    def part_row(p):
+        return {"canonical": p.get("canonical"), "names": p.get("names") or [], "worst": [show(v) for v in p.get("worst") or []],
+                "delta_pct": p.get("delta_pct") or [], "rank": p.get("rank") or [], "worst_cell": p.get("worst_cell") or [],
+                "status": p.get("data_status") or []}
+
+    ranked = sorted(parts, key=lambda p: (_at(p.get("rank"), base) is None, _at(p.get("rank"), base) or 0, str(p.get("canonical"))))
+    parts_worse = sorted((p for p in parts if (worst_delta(p.get("delta_pct")) or 0) > 0),
+                         key=lambda p: (-worst_delta(p.get("delta_pct")), str(p.get("canonical"))))
+    part_counts = []
+    for i in others:
+        ds = [_at(p.get("delta_pct"), i) for p in parts]
+        part_counts.append({"label": labels[i], "n_worsened": sum(1 for d in ds if _num(d) and d > 0),
+                            "n_improved": sum(1 for d in ds if _num(d) and d < 0), "n_same": sum(1 for d in ds if _num(d) and d == 0),
+                            "n_unjudged": sum(1 for d in ds if not _num(d))})
+
+    bt = report.get("behavior_transitions") or {}
+    behavior = None
+    if bt.get("per_rev"):
+        behavior = {"n_changed_cells": bt.get("n_changed_cells", 0),
+                    "per_rev": [{"label": r.get("label"), "n_changed": r.get("n_changed", 0),
+                                 "transitions": [{"from": e.get("from"), "to": e.get("to"), "count": e.get("count"),
+                                                  "cells": (e.get("cells") or [])[:TOP_N]}
+                                                 for e in r.get("entries") or [] if e.get("changed")]}
+                                for j, r in enumerate(bt["per_rev"]) if j != base]}
+
+    def real(fs):
+        return [{"severity": f.get("severity"), "title": f.get("title")} for f in fs or [] if f.get("severity") != "INFO"][:TOP_N]
+
+    findings_diff = [{"label": x.get("label"), "n_new": len(x.get("new") or []), "n_resolved": len(x.get("resolved") or []),
+                      "n_kept": len(x.get("kept") or []), "n_changed": len(x.get("changed") or []),
+                      "new": real(x.get("new")), "resolved": real(x.get("resolved"))}
+                     for x in report.get("findings_diff") or [] if not x.get("is_baseline")]
+
+    quality: list[dict] = []
+    gated = [c for c in cells if c.get("gated")]
+    if gated:
+        counts: dict[str, int] = {}
+        for c in gated:
+            r = str(c.get("gate_reason") or "사유 기록 없음")
+            counts[r] = counts.get(r, 0) + 1
+        top = sorted(counts.items(), key=lambda t: (-t[1], t[0]))[:5]
+        quality.append({"code": "Q-GATED", "n_cases": len(gated), "case_keys": [str(c.get("key")) for c in gated][:TOP_N],
+                        "reasons": [{"reason": r, "n_cases": k} for r, k in top],
+                        "message": f"미판정 셀 {len(gated)}/{len(cells)} — 한 리비전이라도 값이 없거나 신뢰 게이트를 못 넘어 Δ 를 내지 않았다. "
+                                   f"리비전 우열 · 파트 최악은 나머지 {len(cells) - len(gated)}셀로만 — 사유 "
+                                   + "; ".join(f"{r} ×{k}" for r, k in top[:3])})
+    for w in report.get("warnings") or []:
+        cause = str(w.get("code") or "")
+        quality.append({"code": FEDERATE_CODES.get(cause, "Q-COMPARE"), "cause": cause, "severity": w.get("severity"),
+                        "n_cases": 0, "case_keys": [], "message": str(w.get("message") or "")})
+
+    defs = dict(DEFINITIONS_FEDERATE)
+    if gdiv:
+        defs["G"] = f"가속도 비교의 값은 덱 가속도 ÷ g_divisor({_fmt(gdiv)}) — 리포트 HTML 과 같은 환산"
+    return {"campaign": campaign, "key": {"metric": metric, "unit": unit, "per_revision": per},
+            "cells_delta": cells_delta, "worsened_cells": [cell_row(c) for c in worse[:TOP_N]], "n_worsened_cells": len(worse),
+            "parts": [part_row(p) for p in ranked[:TOP_N]], "n_parts": len(parts),
+            "parts_worsened": [part_row(p) for p in parts_worse[:TOP_N]], "n_parts_worsened": len(parts_worse),
+            "part_counts": part_counts, "behavior": behavior, "findings_diff": findings_diff,
+            "quality": quality, "definitions": defs}
+
+
 def build(kind: str, report: dict, report_path=None, html_path=None) -> dict:
     """리포트 JSON dict 로 캠페인 브리프를 짓는다. 경로를 주면 그 파일들의 sha256 을 출처로 싣는다."""
-    adapters = {"impact": _impact, "sphere": _sphere}
+    adapters = {"impact": _impact, "sphere": _sphere, "federate": _federate}
     if kind not in adapters:
         raise ValueError(f"캠페인 브리프 어댑터가 없는 종류 {kind!r}")
     body = adapters[kind](report)
@@ -407,6 +584,8 @@ def _where(x: dict, kind: str) -> str:
 
 
 def _render(b: dict, rows: int) -> str:
+    if b["campaign"]["kind"] == "federate":
+        return _render_federate(b, rows)
     c, u = b["campaign"], b["campaign"]["units"]
     kind = c["kind"]
     L = [f"# 캠페인 브리프 — {kind} {c['project']}", ""]
@@ -511,15 +690,117 @@ def _render(b: dict, rows: int) -> str:
     return "\n".join(L) + "\n"
 
 
-def beside(kind: str, json_path, html_path=None) -> Path | None:
-    """이미 쓴 리포트 JSON 으로 캠페인 브리프를 지어 HTML 곁(없으면 JSON 곁)에 <줄기>.campaign_brief.json · .md 로 쓴다"""
+def _pct(v) -> str:
+    return "—" if not _num(v) else f"{v:+.1f}%"
+
+
+def _render_federate(b: dict, rows: int) -> str:
+    c, k = b["campaign"], b["key"]
+    labels = [r["label"] for r in c["revisions"]]
+    base = next((i for i, r in enumerate(c["revisions"]) if r["is_baseline"]), 0)
+    others = [i for i in range(len(labels)) if i != base]
+    unit = "" if c["unit"] in ("-", "단위 미상") else f" {c['unit']}"
+    g = c["grid"]
+    L = [f"# 캠페인 브리프 — federate {c['data_kind'] or '—'} · 리비전 {c['n_revisions']}(기준 {c['baseline']})", ""]
+    # 엔진 ERROR(중복 입력 · 판정 가능 셀 0 · 단위 환산 불가 …)는 핵심 표보다 먼저 — Δ 0 · 빈 표를 결과로 읽지 않게
+    errs = [q for q in b["quality"] if q.get("severity") == "ERROR"]
+    if errs:
+        L += [f"**엔진 오류 경고 {len(errs)}건({', '.join(q['cause'] for q in errs)}) — 이 비교의 Δ 를 결과로 읽지 말 것. 품질 표지 참고**", ""]
+    L += [f"- 비교 지표 {c['metric_label']}({c['metric']}) · "
+          + ("단위 미상(라벨 없음 — 리포트 값 그대로)" if c["unit"] == "단위 미상" else f"단위 {c['unit']}")
+          + (f" · G = 덱 가속도 ÷ {_fmt(c['g_divisor'])}" if c["g_divisor"] else "")
+          + (" · 압축측 — 값은 음수 그대로, Δ% 는 악화량 기준(더 음수 = +)" if c["compressive"] else ""),
+          f"- 공통 격자 {_fmt(g['n_cells'])}셀(모드 {g['mode'] or '—'} → {g['mode_effective'] or '—'}, 출처 {g['grid_source'] or '—'}) · "
+          f"Δ 판정 가능 {_fmt(g['n_comparable'])}/{_fmt(g['n_cells'])}({_fmt(g['comparable_pct'])}%) · 미판정 {_fmt(g['n_gated'])}",
+          "", "| # | 리비전 | 프로젝트 | 셀 | 파트 | 미매칭 파트 | 실측률 | 입력 |", "|---|---|---|---|---|---|---|---|"]
+    for i, r in enumerate(c["revisions"]):
+        L.append(f"| {i + 1}{' 기준' if r['is_baseline'] else ''} | {r['label']} | {r['project'] or '—'} | {_fmt(r['n_cells'])} | "
+                 f"{_fmt(r['n_parts'])} | {r['n_unmatched_parts']} | {_fmt(r['measured_pct'])}% | {r['path'] or '—'} |")
+    L += ["", "## 핵심 — 리비전별 최악(참피크)", "| 리비전 | 참피크 | 셀 | Δ% vs 기준 | 격자 최악 |", "|---|---|---|---|---|"]
+    for p in k["per_revision"]:
+        tp = p["true_peak"] or {}
+        L.append(f"| {p['label']} | {_fmt(tp.get('value'))}{unit if tp else ''} | {tp.get('cell') or '—'}"
+                 f"{' (미판정 셀)' if tp.get('cell_gated') else ''} | "
+                 f"{'기준' if p['is_baseline'] else _pct(tp.get('delta_pct'))} | {_fmt(p['grid_worst'])} |")
+    L += ["", "## 셀 Δ — 기준 대비(미판정 셀은 세지 않는다)"]
+    for d in b["cells_delta"]:
+        L.append(f"- {d['label']} — 개선 {d['n_improved']} · 악화 {d['n_worsened']} · 같음 {d['n_same']}(판정 {d['n_judged']}셀) · "
+                 f"중앙 {_pct(d['median_pct'])} · 최대 개선 {_pct(d['min_pct'])} · 최대 악화 {_pct(d['max_pct'])}"
+                 if d["n_judged"] else f"- {d['label']} — 판정한 셀이 없다")
+    ws = b["worsened_cells"][:rows]
+    if ws:
+        L += ["", f"## 악화한 셀 — Δ% 큰 순 상위 {len(ws)}(전체 {b['n_worsened_cells']})",
+              "| 셀 | 분류 | " + " | ".join(labels) + " | " + " | ".join(f"Δ% {labels[i]}" for i in others) + " |",
+              "|" + "---|" * (2 + len(labels) + len(others))]
+        for w in ws:
+            L.append(f"| {w['label'] or w['key']} | {w['category'] or '—'} | " + " | ".join(_fmt(v) for v in w["values"]) + " | "
+                     + " | ".join(_pct(_at(w["delta_pct"], i)) for i in others) + " |")
+    else:
+        L += ["", "## 악화한 셀", "- 없다 — 판정한 셀 중 기준보다 나빠진 셀이 없다"]
+    ps = b["parts"][:rows]
+    if ps:
+        L += ["", f"## 파트 — 기준 순위(1 = 가장 나쁨) 상위 {len(ps)}(전체 {b['n_parts']}) · 값(Δ%)",
+              "| 파트 | " + " | ".join(labels) + " | 순위 | 최악 셀(기준) |", "|" + "---|" * (3 + len(labels))]
+        for p in ps:
+            vals = []
+            for i in range(len(labels)):
+                v, st = _at(p["worst"], i), _at(p["status"], i)
+                vals.append(f"— ({st})" if v is None and st and st != "ok" else _fmt(v) + ("" if i == base or v is None else f" ({_pct(_at(p['delta_pct'], i))})"))
+            L.append(f"| {p['canonical']} | " + " | ".join(vals) + " | " + "→".join(_fmt(r) for r in p["rank"]) + f" | {_at(p['worst_cell'], base) or '—'} |")
+    for x in b["part_counts"]:
+        L.append(f"- {x['label']} 파트 — 악화 {x['n_worsened']} · 개선 {x['n_improved']} · 같음 {x['n_same']} · 판정 못 함 {x['n_unjudged']}")
+    if b["parts_worsened"]:
+        L.append(f"- 악화한 파트(Δ% 큰 순, 전체 {b['n_parts_worsened']}) — " + "; ".join(
+            f"{p['canonical']} " + " · ".join(f"{labels[i]} {_pct(_at(p['delta_pct'], i))}" for i in others
+                                              if _num(_at(p["delta_pct"], i)) and _at(p["delta_pct"], i) > 0)
+            for p in b["parts_worsened"][:rows]))
+    beh = b["behavior"]
+    if beh:
+        L += ["", f"## 거동 전이 — 기준과 분류가 달라진 셀 {beh['n_changed_cells']}"]
+        for r in beh["per_rev"]:
+            L.append(f"- {r['label']} — " + (", ".join(f"{t['from']}→{t['to']} ×{t['count']} ({', '.join(t['cells'])})" for t in r["transitions"])
+                                             if r["transitions"] else "바뀐 셀 없음"))
+    if b["findings_diff"]:
+        L += ["", "## 소견 변화 — 기준 대비"]
+        for x in b["findings_diff"]:
+            L.append(f"- {x['label']} — 신규 {x['n_new']} · 해소 {x['n_resolved']} · 유지 {x['n_kept']} · 수치 변동 {x['n_changed']}")
+            for tag, fs in (("신규", x["new"]), ("해소", x["resolved"])):
+                for f in fs[:3]:
+                    L.append(f"  - {tag} [{f['severity']}] {f['title']}")
+    L += ["", "## 품질 표지"]
+    for q in b["quality"]:
+        cause = f" [{q['severity']} {q['cause']}]" if q.get("cause") else ""
+        keys = f" (예: {', '.join(q['case_keys'])})" if q["case_keys"] else ""
+        L.append(f"- `{q['code']}`{cause} — {q['message']}{keys}")
+    if not b["quality"]:
+        L.append("- 표지 없음")
+    L += ["", "## 리비전으로 내려가기",
+          "- 리비전 입력은 revisions[].path(impact_payload.json · sphere report.json). 그 곁에 캠페인 브리프가 있으면 revisions[].campaign_brief — "
+          "거기서 런 키(case_key)로 런 브리프까지. 셀 · 파트의 리비전별 값은 리포트 HTML(PROBE · PARTS)과 비교 JSON 에 다 있다"]
+    L += ["", "## 정의"]
+    for key, t in b["definitions"].items():
+        L.append(f"- {key} — {t}")
+    if b["source"]:
+        L += ["", "## 출처"]
+        for s in b["source"].values():
+            L.append(f"- {s['file']} sha256 {s['sha256'][:16]}")
+    return "\n".join(L) + "\n"
+
+
+def beside(kind: str, json_path, html_path=None, report: dict | None = None) -> Path | None:
+    """이미 쓴 리포트 JSON 으로 캠페인 브리프를 지어 HTML 곁(없으면 JSON 곁)에 <줄기>.campaign_brief.json · .md 로 쓴다.
+    report 를 주면 그 dict 로 짓는다 — JSON 없이 HTML 만 쓰는 도구용(federate — HTML 이 비교 dict 를 통째로 품는다).
+    JSON 으로 한 번 오가게 해 HTML 이 품은 것과 같은 꼴(튜플 → 목록 등)로 짓는다."""
     try:
-        jp = Path(json_path)
+        jp = Path(json_path) if json_path else None
         hp = Path(html_path) if html_path else None
         if hp is not None and not hp.is_file():
             hp = None
         base = hp if hp is not None else jp
-        b = build(kind, json.loads(jp.read_text(encoding="utf-8")), report_path=jp, html_path=hp)
+        if base is None:
+            raise ValueError("리포트 JSON · HTML 경로가 없다")
+        data = json.loads(json.dumps(report, ensure_ascii=False)) if report is not None else json.loads(jp.read_text(encoding="utf-8"))
+        b = build(kind, data, report_path=jp, html_path=hp)
         out = base.with_name(base.stem + ".campaign_brief.json")
         out.write_text(json.dumps(b, ensure_ascii=False, indent=1, allow_nan=False), encoding="utf-8")
         base.with_name(base.stem + ".campaign_brief.md").write_text(render_md(b), encoding="utf-8")
