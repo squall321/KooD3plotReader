@@ -116,6 +116,55 @@ def test_sphere_trust_always_ok():
     assert b.trust["n_gated"] == 0
 
 
+def _legacy(alias=False, builds=False):
+    raw = minimal_sphere_sidecar()
+    if not alias:
+        for run in raw["results_summary"]:
+            for pdata in run["parts"].values():
+                del pdata["peak_plastic_strain"]
+    if not builds:
+        del raw["tool_builds"]
+    return raw
+
+
+def test_sphere_legacy_strain_is_not_carried():
+    """옛 빌드 sphere 산출의 ε_p(peak_strain)는 잘못 읽은 값이다 — 어댑터가 비운다.
+
+    2026-09 무결성 수선 전 빌드는 ε_p 를 잘못 읽었다(a9 확인 12-03: Test_006 옛 값 [-133.6, 50.9] vs 독립 해석
+    [-0.0047, 0.0045]). 실측(12-11): Test_006 을 metric e 로 비교하면 「peak strain 123.3」 이 측정값처럼 나왔다.
+    판정은 캠페인 브리프(koo_deep_report.brief_campaign._sphere)와 같다 — peak_plastic_strain 별칭(2026-09-04)이 없거나,
+    별칭은 있어도 분석기 빌드 기록(tool_builds — sphere --from-json 은 옛 자료에도 별칭을 단다)이 없으면 옛 것.
+    """
+    for raw in (_legacy(), _legacy(alias=True)):
+        b = sphere_bundle(raw)
+        assert b.meta["legacy_strain"] is True
+        assert all(c.metrics["e"] is None for c in b.cells)
+        assert b.part_metric("C1_Corner", "PCB\\PCB", "e") is None
+        assert b.part_metric("C1_Corner", "PCB\\PCB", "g") == 1300.0      # 다른 지표는 그대로
+    b = sphere_bundle(minimal_sphere_sidecar())
+    assert b.meta["legacy_strain"] is False and b.cell_by_key("C1_Corner").metrics["e"] == 0.003
+
+
+def test_sphere_legacy_strain_is_warned_in_comparison():
+    """비운 사실과 까닭을 경고로 말한다 — metric e 면 그 리비전 셀은 「값 없음」 미판정이다."""
+    from koo_federate_report.compare import build_comparison
+    from koo_federate_report.config import Options
+    from koo_federate_report.matching import build_matching
+    from koo_federate_report.resample import align
+    bundles = [sphere_bundle(_legacy(), path="/x/a.json", label="Old"),
+               sphere_bundle(minimal_sphere_sidecar(), path="/x/b.json", label="New")]
+    o = Options()
+    m = build_matching(bundles, {}, o)
+    a = align(bundles, 0, "sphere", o.resample)
+    c = build_comparison(bundles, 0, "sphere", m, a, o, metric="e")
+    w = {x["code"]: x for x in c["warnings"]}
+    assert w["legacy_strain"]["severity"] == "WARN" and "Old" in w["legacy_strain"]["message"]
+    assert "New" not in w["legacy_strain"]["message"].split(":")[0]
+    assert c["kpi"]["n_comparable"] == 0 and c["kpi"]["true_peak_per_rev"] == [None, 0.003]
+    g = build_comparison(bundles, 0, "sphere", m, a, o, metric="g")
+    assert "legacy_strain" in {x["code"] for x in g["warnings"]}            # 다른 지표로 비교해도 옛 빌드라고 말한다
+
+
 def test_sphere_missing_results_summary():
     with pytest.raises(ValueError, match="results_summary"):
         sphere_bundle({"project_name": "x"})

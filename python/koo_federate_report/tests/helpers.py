@@ -148,10 +148,13 @@ def minimal_sphere_sidecar():
     unit_labels 는 2026-09 부터 koo_sphere_report 가 실어 보낸다 — 없으면
     어댑터가 MPa/mm 를 채워 넣어 단위 가드가 영영 뜼지 못했다.
     acc 가 "G" 인 이유는 peak_g 를 G 단위로 저장하기 때문이다.
+    새 형식이다 — peak_plastic_strain 별칭(2026-09-04)과 분석기 빌드 기록 tool_builds(2026-10-31)가
+    있다. 둘 중 하나라도 없으면 어댑터가 옛 빌드로 보고 ε_p 를 비운다(test_sphere_legacy_strain_*).
     """
-    return {
+    d = {
         "project_name": "SYN_SPHERE",
         "unit_labels": {"acc": "G", "stress": "MPa", "strain": "", "disp": "mm"},
+        "tool_builds": {"f44f44b": 2},
         "test_dir": "/synthetic/sphere",
         "doe_strategy": "fibonacci",
         "total_runs": 2,
@@ -193,3 +196,7 @@ def minimal_sphere_sidecar():
             },
         ],
     }
+    for run in d["results_summary"]:
+        for pdata in run["parts"].values():
+            pdata["peak_plastic_strain"] = pdata["peak_strain"]
+    return d

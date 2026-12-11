@@ -366,6 +366,20 @@ def _guard_input_sanity(bundles, warnings) -> None:
             })
 
 
+    # ④ 옛 빌드 sphere 산출 — 어댑터가 ε_p 를 비웠다(그 빌드의 ε_p 는 잘못 읽은 값). 비운 사실과
+    #    까닭을 말한다. 다른 지표로 비교해도 낸다 — 옛 빌드는 ε_p 밖에도 2026-09 무결성 수선의 결함이 있다.
+    old = [b.label for b in bundles if (getattr(b, "meta", None) or {}).get("legacy_strain")]
+    if old:
+        warnings.append({
+            "code": "legacy_strain",
+            "severity": "WARN",
+            "message": (f"{', '.join(old)}: 옛 빌드 sphere 산출이다(peak_plastic_strain 별칭 또는 분석기 빌드 기록 "
+                        "tool_builds 가 없다 — 2026-09 무결성 수선 전 빌드이거나 그 재생성본). 그 빌드의 ε_p(peak strain)는 "
+                        "잘못 읽은 값이라 싣지 않았다(Test_006 에서 독립 해석과 여섯 자릿수 어긋남). 다른 지표도 다시 "
+                        "후처리한 report.json 으로 확인하십시오."),
+        })
+
+
 def build_comparison(bundles, baseline_idx, kind, match, aligned, options, metric="g") -> dict:
     if metric not in METRIC_KEYS:
         raise CompareError(f"metric 은 {list(METRIC_KEYS)} 중 하나여야 합니다 — 현재 {metric!r}")

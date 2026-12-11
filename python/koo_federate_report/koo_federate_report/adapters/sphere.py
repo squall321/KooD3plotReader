@@ -48,6 +48,16 @@ def to_bundle(raw: dict, path: str = "", label: str = "") -> RevisionBundle:
         name = (info or {}).get("part_name") if isinstance(info, dict) else None
         parts[key] = str(name) if name else f"PART_{key}"
 
+    # ε_p 를 믿을 출처 — 캠페인 브리프(koo_deep_report.brief_campaign._sphere)와 같은 규칙. peak_plastic_strain
+    # 별칭(2026-09-04)이 없으면 2026-09 무결성 수선 전 빌드다 — 그 빌드의 ε_p 는 잘못 읽은 값이다(a9 확인 12-03:
+    # Test_006 옛 값 [-133.6, 50.9] vs 독립 해석 [-0.0047, 0.0045]). 별칭은 sphere --from-json 이 옛 자료에도
+    # 달아 주니 분석기 빌드 기록(tool_builds — 2026-10-31 부터)도 있어야 출처를 확인한 것으로 본다. 옛 것이면
+    # ε_p 를 비운다(0 이 아니라 None — 그 지표로 비교하면 미판정). 경고는 compare 가 낸다(legacy_strain).
+    pds = [pd for r in runs if isinstance(r, dict)
+           for pd in (r.get("parts") or {}).values() if isinstance(pd, dict)]
+    legacy_strain = any("peak_strain" in pd for pd in pds) and (
+        not any("peak_plastic_strain" in pd for pd in pds) or not raw.get("tool_builds"))
+
     cells = []
     part_cells = {}
     angles = []
@@ -74,7 +84,8 @@ def to_bundle(raw: dict, path: str = "", label: str = "") -> RevisionBundle:
             except (TypeError, ValueError):
                 continue
             pname = parts.get(pid_i, f"PART_{pid_i}")
-            metrics = {mk: _num(pdata.get(src)) for mk, src in _METRIC_SRC.items()}
+            metrics = {mk: None if (legacy_strain and mk == "e") else _num(pdata.get(src))
+                       for mk, src in _METRIC_SRC.items()}
             # 같은 이름을 여러 pid 가 쓰는 것은 덱에서 정상이다(Screw 5·6 …).
             # 그대로 대입하면 **마지막 pid 가 이겨** 480 MPa 짜리 나사가 35 MPa 로
             # 바뀐다. impact 어댑터와 같은 규칙으로 지표별 최악을 남긴다.
@@ -132,6 +143,7 @@ def to_bundle(raw: dict, path: str = "", label: str = "") -> RevisionBundle:
             "angular_spacing_deg": raw.get("angular_spacing_deg"),
             "sphere_coverage": raw.get("sphere_coverage"),
             "n_angles": len(cells),
+            "legacy_strain": legacy_strain,
         },
         # 사이드카가 적은 단위만 쓴다. 예전에는 없으면 MPa/mm 를 채워 넣었는데,
         # sphere 사이드카는 단위를 한 줄도 싣지 않았으므로 **모든** sphere 리비전이
