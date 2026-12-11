@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from koo_impact_report.solver_quality import audit_cycles, audit_run, parse_glstat
+from koo_impact_report.solver_quality import audit_cycles, audit_run, cycles_events, glstat_events, parse_glstat
 
 
 def _glstat_text(cycles: list[dict[str, float]]) -> str:
@@ -172,3 +172,35 @@ def test_impact_run_keeps_te_drift_gate() -> None:
     r = audit_cycles(cycles)
     assert r["summary"]["te_significant"] is True and r["summary"]["te_drift_pct"] == 10.0
     assert r["pass_fail"] == "FAIL" and not any(f.startswith("TE_gate_skipped") for f in r["flags"])
+
+
+def test_events_drift_crossings_and_ke_minimum() -> None:
+    """glstat 사건 — 총에너지 표류가 WARN(2 %) · FAIL(5 %) 문턱을 처음 넘은 시각, 운동 에너지 최저 시각과 그때 남은 비율(반발 시작)."""
+    ke0 = 1.0e5
+    cycles = [
+        _cycle(0.0,    ke0,       0.0,    0.0, 0.0, ke0),
+        _cycle(1.0e-4, ke0 * 0.5, 4.0e4,  0.0, 0.0, ke0 * 0.99),    # 표류 1 %
+        _cycle(2.0e-4, ke0 * 0.2, 7.0e4,  0.0, 0.0, ke0 * 0.97),    # 3 % — WARN 문턱
+        _cycle(3.0e-4, ke0 * 0.4, 5.0e4,  0.0, 0.0, ke0 * 0.94),    # 6 % — FAIL 문턱
+    ]
+    ev = cycles_events(cycles)
+    assert (ev["te_drift_warn_t"], ev["te_drift_fail_t"]) == (2.0e-4, 3.0e-4)
+    assert ev["ke_min_t"] == 2.0e-4 and abs(ev["ke_min_ratio"] - 0.2) < 1e-12
+
+
+def test_events_skip_when_gate_does_not_apply() -> None:
+    """정지에서 시작한 런(TE 게이트 건너뜀)은 표류 시각을 내지 않고, 충격이 안 보인 런(KE 평탄)은 KE 최저를 내지 않는다."""
+    flat = [_cycle(0.0, 1.0, 0.0, 0.0, 0.0, 1.0), _cycle(1.0, 1.0, 0.0, 0.0, 0.0, 1.0)]
+    ev = cycles_events(flat)
+    assert ev["ke_min_t"] is None and ev["te_drift_warn_t"] is None
+    rest = [_cycle(0.0, 0.0, 4.0e-20, 0.0, 0.0, 4.0e-20), _cycle(1.0, 1e-3, 2.0, 0.0, 0.0, 2.0)]
+    assert cycles_events(rest)["te_drift_warn_t"] is None
+    assert "events" not in audit_cycles(rest)              # 판정 dict 는 그대로 — impact report.json · payload 가 런마다 싣는다
+
+
+def test_glstat_events_reads_the_same_as_cycles(tmp_path: Path) -> None:
+    """ASCII glstat 길과 주기 목록 길이 같은 사건을 낸다."""
+    ke0 = 1.0e5
+    cycles = [_cycle(0.0, ke0, 0.0, 0.0, 0.0, ke0), _cycle(1.0e-4, ke0 * 0.3, 6.0e4, 0.0, 0.0, ke0 * 0.96),
+              _cycle(2.0e-4, ke0 * 0.5, 4.0e4, 0.0, 0.0, ke0 * 0.96)]
+    assert glstat_events(_write(tmp_path, cycles)) == cycles_events(cycles)

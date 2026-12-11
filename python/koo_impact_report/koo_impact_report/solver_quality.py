@@ -372,6 +372,36 @@ def audit_cycles(cycles: list[dict[str, float]]) -> dict:
     return _audit(ts)
 
 
+def _events(cycles: list[dict[str, float]], summary: dict) -> dict:
+    """glstat 사건 — 총에너지 표류가 WARN · FAIL 문턱(TE_DRIFT_WARN · TE_DRIFT_FAIL — 게이트와 같은 값)을 처음 넘은 시각,
+    운동 에너지가 가장 작아진 시각과 그때 남은 비율(낙하 · 충격의 최대 변형 — 반발이 시작되는 때).
+
+    게이트가 뜻이 없으면 내지 않는다 — 정지에서 시작한 런(te_significant 아님)은 표류 시각, 충격이 안 보인 런(impact_visible 아님)은 KE 최저.
+    """
+    out = {"te_drift_warn_t": None, "te_drift_fail_t": None, "ke_min_t": None, "ke_min_ratio": None}
+    te0 = summary.get("te_initial")
+    if summary.get("te_significant") and te0 and math.isfinite(te0):
+        for c in cycles:
+            te, t = c.get("te"), c.get("t")
+            if te is None or t is None or not math.isfinite(te):
+                continue
+            drift = abs(te - te0) / te0 * 100.0
+            if out["te_drift_warn_t"] is None and drift >= TE_DRIFT_WARN:
+                out["te_drift_warn_t"] = t
+            if drift >= TE_DRIFT_FAIL:
+                out["te_drift_fail_t"] = t
+                break
+    if summary.get("impact_visible"):
+        kes = [(c["t"], c["ke"]) for c in cycles
+               if c.get("t") is not None and c.get("ke") is not None and math.isfinite(c["ke"])]
+        if kes:
+            t, ke = min(kes, key=lambda x: x[1])
+            ke0 = summary.get("ke_initial")
+            out["ke_min_t"] = t
+            out["ke_min_ratio"] = ke / ke0 if ke0 and math.isfinite(ke0) and ke0 > 0 else None
+    return out
+
+
 def _audit(ts: GlstatTimeSeries) -> dict:
     if ts.empty:
         return {
@@ -393,6 +423,18 @@ def _audit(ts: GlstatTimeSeries) -> dict:
         "summary": verdict.summary,
         "flags": verdict.flags,
     }
+
+
+def glstat_events(glstat_path: str | Path) -> dict:
+    """glstat 파일의 사건(_events) — 판정 dict(_audit)에는 싣지 않는다(impact report.json · HTML payload 가 런마다 그 dict 를 싣는다)."""
+    ts = parse_glstat(glstat_path)
+    return _events(ts.cycles, ts.summary) if not ts.empty else _events([], {})
+
+
+def cycles_events(cycles: list[dict[str, float]]) -> dict:
+    """이미 읽은 주기 목록(binout 의 glstat 등)의 사건(_events)."""
+    cycles = [dict(c) for c in cycles]
+    return _events(cycles, _summary(cycles)) if cycles else _events([], {})
 
 
 def audit_runs(runs: Iterable[tuple[str, str | Path]]) -> dict[str, dict]:
