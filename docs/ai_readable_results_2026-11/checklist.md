@@ -21,7 +21,7 @@
 - [x] 접촉 계측 interfaces[].keyword(8f2c7e6) · 길에 본 결함 binout 범례 이름 밀림(dc0ee05)
 - [x] 실덱 대조 — Test_Impact_A 두 런(힘 없음 · 있음), 키워드 27개 · 사건을 독립 계산과 대조 어긋남 0(`.work/defect_sweep/brief/imp_contact.py`)
 - [x] 피크 보존 솎기 — 응력 상위 세 파트 σ_vm 최대 26점 이하(series, 8b8d0f6), 꾸러미 check_brief 가 점마다 원장 대조
-- [ ] 에너지 이상 사건(glstat — 총에너지 표류가 게이트를 넘는 첫 시각) · 반발
+- [x] 에너지 이상 사건 · 반발 — solver_quality glstat_events · cycles_events(4b89db2, _audit 밖이라 impact 골든 그대로), 브리프 사건 energy_drift_warn · energy_drift_fail(총에너지 표류가 2 · 5 % 를 처음 넘은 시각) · ke_minimum(운동 에너지 최저 — 최대 변형 · 반발 시작, impact_visible 일 때만)(d12bfec). Test_Impact_A 075531 독립 계산과 같음(warn 9.99896e-06 · fail 1.49984e-05 · KE 최저 3.99958e-05 비 0.036)
 
 ## P4. 캠페인 브리프
 - [x] 설계 — report.json 에서만 파생(sha256), 온톨로지처럼 `brief_campaign.beside(kind, json_path, html_path)` 로 HTML 곁 <줄기>.brief.json · .md, 크기는 런 수와 무관(분포 · 상위 N · 품질 코드별 런 수 + 런 키 일부) — a9 에 알림(12-03)
@@ -42,13 +42,18 @@
 - [x] v59 push 20fbd5d..7732fc5(사용자 승인 12-04, a9 노트 포함) · pykoocae-53 에 굽기 요청
 - [x] v59 배포 확인 — 헤드 SIF(7732fc5, fd650984…) `v59_head` 어긋남 0 · 로컬 예행과 같음(12-04). pykoocae 판정 · Drive · 메일 끝
 - [x] MCP 소비 확인(포털 · pykoocae 지적) — koo_brief 응답에 탄성 파트 ε_p null + Q-NO-PLASTIC(part_ids) → smarttwinmcp-c8 에 알림
-- [ ] 다음 묶음(v60 감) — 브리프 ε_p 값 칸에 reason(cbd248a, 로컬)
+- [ ] 다음 묶음(v60 감) — 브리프 ε_p 값 칸에 reason(cbd248a, 로컬) · P3 사건 · P4 federate — v60 꾸러미 항목
 - [x] 캠페인 브리프 이름 <줄기>.campaign_brief.*(82cc3b7) — sphere report.html 곁 런 브리프 이름과 충돌, brief_query 는 런 브리프만
 - [x] MCP 도구 셋 — smarttwinmcp-c8 이 KooSlurm b9afc047 로 올림(result_brief · result_query · result_compare, 잡 소유 확인 · realpath 가둠)
 - [x] v58 꾸러미 /data/koopark/Post_v58 — v57 기준 · 로컬 예행 어긋남 0 → 사용자 승인 → push f44f44b..80e6464(a9 셋 포함) → pykoocae-53 에 굽기 요청(12-03)
 - [x] v58 배포 확인 — 헤드 SIF(80e6464, 7ee70d82…) `v58_head` 어긋남 0 · 로컬 예행과 같음(12-03). pykoocae 판정 · Drive · 메일 끝. 꾸러미 고침 — cmp 4절이 SIF INFO 줄 대신 결과 줄을 읽게(pykoocae 지적)
 - [x] impact HTML(payload · js) 안전율이 --yield-stress 덮어쓰기를 모르던 것 — yields_for_judgment 하나로(b32a9b4, 로컬 · 다음 묶음). 골든은 js 39자 차이만 확인 뒤 다시 기록
-- [ ] federate 어댑터
+- [x] federate 어댑터(ba4936f) · CLI 곁 파일(58250d3) — 리비전별 참피크(미판정 셀이면 표시) · 셀 Δ(HTML 요약 규칙) · 악화한 셀 · 파트(기준 순위) · 거동 전이 · 소견 변화,
+      품질 Q-GATED + 엔진 경고 전부(Q-UNIT · Q-LEGACY · Q-COMPARE, ERROR 는 md 맨 위). 출처는 HTML sha256(+ --json). 시험 열, 실데이터 Test_006 · Test_Impact_A
+- [x] 길에 본 federate 결함 — 중복 입력을 경로 문자열만 봐 하드 링크를 놓침(99d7371, Test_006 6deg_radioss 가 LS-DYNA 판의 하드 링크),
+      옛 빌드 sphere ε_p 를 그대로 비교(03d47fc, metric e 참피크 123.3), worst_g · worst_s 0 위장(158eea7)
+- [ ] sphere parts[pid].plastic · strain_min 이 생기면 federate sphere 어댑터도 그 파트 ε_p 를 비울지 — a9 키가 실린 뒤(브리프는 이미 쓴다)
+- [ ] v60 꾸러미 /data/koopark/Post_v60 — v59 헤드 기준 · 로컬 예행(브리프 ε_p reason · glstat 사건 · federate 브리프 · federate 결함 셋 · sphere CLI 절)
 
 ## P5. 질의 창구
 - [x] 읽기 전용 질의 `python3 -m koo_deep_report.brief_query` — show · parts · part · series · events · compare · worst(12ba392), 시험 여섯 · 실폴더 넷

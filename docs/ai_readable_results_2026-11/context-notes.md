@@ -183,3 +183,31 @@
   그 CLI 가 a9 의 `beside` 한 줄을 타는 유일한 경로라, 그 줄이 지워지거나 깨져도 꾸러미는 「어긋남 0」 을 냈을 것이다(v59 에 실제 구멍은 없었다 — a9 가 배포 SIF 로 직접 확인).
 - **정함** — 다음 판부터 꾸러미에 sphere CLI 절(v58 의 3b 꼴: `--from-json … -o <태그>/sphere_cli/report.html --json …`, 브리프 파일 있음 · report.brief.json 없음 ·
   출처 sha256 · v57 이전 기준선에 브리프 없음)을 늘 넣는다 — 꾸러미 쪽(이 세션) 몫. a9 의 thin_check.sh 는 그 위 한 겹.
+
+## 2026-12-11 P3 마무리 — 에너지 표류 · 운동 에너지 최저 사건
+
+- **사건은 _audit 밖에** — 처음엔 solver_quality `_audit` dict 에 넣었다가 impact 골든이 바뀌었다(payload 가 런마다 solver_quality 를 품는다).
+  사건은 따로 `glstat_events(path)` · `cycles_events(cycles)` 로 — 판정 dict 는 그대로, 브리프만 부른다.
+- **정의** — 총에너지 표류는 게이트와 같은 식(TE0 대비)으로 WARN 2 % · FAIL 5 % 를 처음 넘은 시각. 운동 에너지 최저는 충격이 보인 런(impact_visible)만 —
+  정지에서 시작한 런의 KE 최저는 사건이 아니다. 값은 최저 KE / 처음 KE 비.
+
+## 2026-12-11 P4 federate 캠페인 브리프
+
+- **정본은 비교 dict** — federate 는 --json 이 없으면 JSON 을 안 쓰지만 HTML 이 비교 dict 를 통째로 품는다(generate_html 의 data_json).
+  그래서 도구가 dict 를 `beside(..., report=)` 로 넘기고 출처는 HTML sha256(--json 이면 그 sha256 도). dict 는 JSON 으로 한 번 오가게 해 HTML 이 품은 꼴과 같게.
+- **사람이 보는 숫자와 같게** — 셀 Δ 요약은 HTML 요약 문장의 규칙(개선 < 0 · 악화 > 0, 중앙 = 정렬한 값의 n//2 번째 — 짝수면 위 중앙값)을 그대로 쓴다.
+  가속도 비교는 HTML 처럼 ÷ g_divisor 로 G. statistics.median 을 쓰면 AI 와 사람이 같은 보고서를 두고 다른 「중앙값」 을 말한다.
+- **참피크는 미판정 셀도 포함** — 엔진의 참피크는 원본 셀 전부에서 고른다. Test_Impact_A 두 판은 25셀 전부 미판정인데 참피크 151762 G 가 그냥 찍혔다 →
+  cell_gated 표시. 엔진 ERROR(중복 입력 · 판정 가능 셀 0 …)는 md 핵심 표보다 먼저 굵게 — Δ 0 · 빈 표를 결과로 읽지 않게.
+- **품질 코드** — 엔진 경고 20종은 이미 코드 · 심각도 · 한국어 문장이 있다. 다시 쓰지 않고 cause · severity 로 그대로 싣는다. 뜻이 같은 셋만 공용 코드
+  (unit_unknown · unit_unlabeled → Q-UNIT, legacy_strain → Q-LEGACY), 나머지 Q-COMPARE. 엔진에 없는 「일부 셀 미판정」 은 Q-GATED(사유별 개수).
+- **리비전 곁 브리프는 producer.kind 로 거른다** — CLI 시험 두 번째 실행에서 첫 실행의 federate 브리프를 리비전 브리프로 집었다(출력 폴더 = 입력 폴더면 실제로도 난다).
+- **길에 본 결함(실데이터 Test_006 · Test_Impact_A)**
+  - 중복 입력 — Test_006 의 6deg_radioss/report.json 은 LS-DYNA 판의 하드 링크(같은 inode)다. 경로 문자열만 봐서 「LS-DYNA vs Radioss」 가 전 셀 Δ 0 · 소견 신규 0 으로
+    경고 없이 나왔다. 원 설계(fed0aa8)가 digest 를 뺀 까닭은 「값 digest 는 복사 · 변형 리비전에서 거짓 양성」 — 파일 바이트 sha256 은 고친 복사본이면 달라 그 걱정이 없다(99d7371).
+  - 옛 빌드 ε_p — 브리프는 Q-LEGACY 로 빼는데 federate 는 그대로 비교했다(metric e 참피크 123.3). sphere 어댑터가 브리프와 같은 규칙으로 비우고 legacy_strain 경고(03d47fc).
+  - sphere worst_g · worst_s 가 값이 하나도 없으면 0.0(158eea7).
+- **남은 것** — sphere parts[pid].plastic · strain_min(a9 사용자 승인 대기)이 실리면 federate sphere 어댑터도 그 파트 ε_p 를 비울지. 지금 sphere 가 탄성 파트 peak_strain 을
+  None 으로 쓰게 되면 federate 는 따로 할 일이 없다 — a9 의 최종 꼴을 보고 정한다.
+- **시험 돌리기** — federate 브리프 시험은 federate 패키지에 있다(엔진이 비교 dict 의 정본이라). `cd python/koo_federate_report && PYTHONPATH=../koo_deep_report python3 -m pytest tests`.
+  PYTHONPATH 가 없으면 그 파일은 통째로 건너뛴다(importorskip).

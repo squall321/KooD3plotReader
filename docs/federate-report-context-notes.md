@@ -207,3 +207,18 @@ ENDTIM 을 줄일 때 NPLTC 도 같이 줄일 것.
 von Mises 변형률은 계산 코드가 `NodalAverager.cpp` 에 있으나 단면뷰 렌더
 전용이라 파트별 시계열 CSV 로는 안 나온다. 넣으려면 SinglePassAnalyzer 에
 추가해야 한다.
+
+## 2026-12-11 실데이터 결함 셋 · AI 캠페인 브리프
+
+Test_006 의 두 report.json(LS-DYNA · 6deg_radioss)과 Test_Impact_A 두 판 페이로드로 돌려 찾았다.
+
+- **중복 입력을 경로 문자열만 봤다(99d7371)** — 6deg_radioss/report.json 은 LS-DYNA 판의 하드 링크(같은 inode)라
+  「LS-DYNA vs Radioss」 가 전 셀 Δ 0 · 소견 신규 0 으로 경고 없이 나왔다(두 솔버가 완전히 일치한다고 읽힌다).
+  fed0aa8 이 digest 를 뺀 까닭은 「값 digest 는 복사 · 변형 리비전에서 거짓 양성」 이었다 — 파일 바이트 sha256 은
+  고친 복사본이면 달라 그 걱정이 없다. 같은 경로 · 하드 링크 · 심볼릭 링크 · 바이트 복사본을 잡고 고친 복사본은 안 잡는다.
+- **옛 빌드 sphere ε_p 를 그대로 비교했다(03d47fc)** — 2026-09 무결성 수선 전 빌드는 ε_p 를 잘못 읽었다(a9 확인). `--metric e` 로
+  Test_006 을 넣으면 참피크 123.3 이 나왔다(독립 해석 0.005 안팎). 어댑터가 캠페인 브리프와 같은 규칙(peak_plastic_strain 별칭 ·
+  tool_builds 둘 다 있어야 믿는다)으로 ε_p 를 비우고 compare 가 legacy_strain(WARN)을 낸다 — 다른 지표로 비교해도 낸다.
+- **sphere worst_g · worst_s 0 위장(158eea7)** — 값이 하나도 없으면 0.0 이 KPI 표에 측정값처럼 찍혔다. None.
+- **AI 캠페인 브리프(ba4936f · 58250d3)** — CLI 가 HTML 곁에 `<줄기>.campaign_brief.json · .md` 를 쓴다(koo_deep_report.brief_campaign).
+  설계와 까닭은 docs/ai_readable_results_2026-11/context-notes.md 「P4 federate 캠페인 브리프」.
