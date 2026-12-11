@@ -166,6 +166,14 @@ def main(argv=None) -> int:
     with open(cfg.output, "w", encoding="utf-8") as fh:
         fh.write(generate_html(comparison))
     print(f"[federate] HTML: {cfg.output}")
+    # AI 캠페인 브리프 — HTML 이 품은 비교 dict 에서 파생, HTML 곁에 <줄기>.campaign_brief.json · .md.
+    # 실패해도 보고서는 그대로다(brief_campaign.beside 가 예외를 올리지 않는다).
+    try:
+        from koo_deep_report.brief_campaign import beside as brief_beside
+    except ImportError:
+        print("[federate] 캠페인 브리프 모듈(koo_deep_report.brief_campaign)이 없어 건너뜀", file=sys.stderr)
+    else:
+        brief_beside("federate", json_path, cfg.output, report=comparison)
     return 0
 
 

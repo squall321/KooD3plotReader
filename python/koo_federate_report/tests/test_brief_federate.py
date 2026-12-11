@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pytest
@@ -22,7 +23,7 @@ from koo_federate_report.config import Options  # noqa: E402
 from koo_federate_report.matching import build_matching  # noqa: E402
 from koo_federate_report.resample import align  # noqa: E402
 
-from .helpers import make_impact_bundle, minimal_sphere_sidecar  # noqa: E402
+from .helpers import make_impact_bundle, minimal_impact_sidecar, minimal_sphere_sidecar  # noqa: E402
 
 PARTS = {1: "Display", 2: "PCB"}
 #: 셀별 리비전 배율 — P1 개선, P2 RevB 악화, P3 같음, P4 는 RevB 에서 미판정, P5 는 RevC 에서 거동이 바뀐다
@@ -179,6 +180,39 @@ def test_markdown_size_does_not_grow_with_cells():
     assert len(b["worsened_cells"]) == TOP_N and len(b["parts"]) == TOP_N
     for s in ("federate", "기준", "참피크", "셀 Δ", "악화한 셀", "파트", "품질 표지", "정의"):
         assert s in md, s
+
+
+def test_cli_writes_campaign_brief_beside_html(tmp_path):
+    """federate CLI — HTML 곁에 <줄기>.campaign_brief.json · .md, 출처는 HTML(과 --json) 의 sha256.
+    JSON 없이 HTML 만 쓸 때도 같은 브리프다(HTML 이 비교 dict 를 통째로 품는다)."""
+    from koo_federate_report.__main__ import main
+    a, b2 = minimal_impact_sidecar(), minimal_impact_sidecar()
+    for r in b2["payload"]["results"]:
+        r["g"] *= 0.8
+    (tmp_path / "a.json").write_text(json.dumps(a), encoding="utf-8")
+    (tmp_path / "b.json").write_text(json.dumps(b2), encoding="utf-8")
+    cfg = tmp_path / "f.yaml"
+    cfg.write_text(f"baseline: 1\noutput: {tmp_path / 'fed.html'}\nreports:\n"
+                   f"  - path: {tmp_path / 'a.json'}\n    label: A\n  - path: {tmp_path / 'b.json'}\n    label: B\n", encoding="utf-8")
+    assert main(["--config", str(cfg), "--quiet"]) == 0
+    jb = json.loads((tmp_path / "fed.campaign_brief.json").read_text(encoding="utf-8"))
+    assert (tmp_path / "fed.campaign_brief.md").is_file()
+    sha = hashlib.sha256((tmp_path / "fed.html").read_bytes()).hexdigest()
+    assert jb["source"] == {"html": {"file": "fed.html", "sha256": sha}} and jb["campaign"]["kind"] == "federate"
+    assert main(["--config", str(cfg), "--quiet", "--json", str(tmp_path / "fed.json")]) == 0
+    jb2 = json.loads((tmp_path / "fed.campaign_brief.json").read_text(encoding="utf-8"))
+    assert jb2["source"]["report"]["sha256"] == hashlib.sha256((tmp_path / "fed.json").read_bytes()).hexdigest()
+    # 두 번째 실행 — 입력 폴더에 첫 실행의 federate 브리프가 있어도 리비전의 캠페인 브리프로 집지 않는다
+    assert [r["campaign_brief"] for r in jb2["campaign"]["revisions"]] == [None, None]
+    assert {k: v for k, v in jb2.items() if k != "source"} == {k: v for k, v in jb.items() if k != "source"}
+    # 파일로 읽은 비교 dict 로 지어도 같다
+    rebuilt = build("federate", json.loads((tmp_path / "fed.json").read_text(encoding="utf-8")))
+    assert {k: v for k, v in rebuilt.items() if k != "source"} == {k: v for k, v in jb.items() if k != "source"}
+    # 리비전 곁에 그 종류(impact) 캠페인 브리프가 있으면 그것을 가리킨다
+    (tmp_path / "impact_report.campaign_brief.json").write_text(json.dumps({"producer": {"kind": "impact"}}), encoding="utf-8")
+    assert main(["--config", str(cfg), "--quiet"]) == 0
+    jb3 = json.loads((tmp_path / "fed.campaign_brief.json").read_text(encoding="utf-8"))
+    assert [r["campaign_brief"] for r in jb3["campaign"]["revisions"]] == [str(tmp_path / "impact_report.campaign_brief.json")] * 2
 
 
 def test_beside_without_json_needs_report(tmp_path):
