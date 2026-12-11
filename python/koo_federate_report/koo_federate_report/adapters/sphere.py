@@ -127,8 +127,9 @@ def to_bundle(raw: dict, path: str = "", label: str = "") -> RevisionBundle:
             )
         )
 
-    worst_g = max((c.metrics.get("g") or 0.0) for c in cells) if cells else None
-    worst_s = max((c.metrics.get("s") or 0.0) for c in cells) if cells else None
+    # 값이 하나도 없으면 None — 0 이 아니다(HTML KPI 표가 0 을 측정값처럼 찍었다)
+    worst_g = max((c.metrics["g"] for c in cells if c.metrics.get("g") is not None), default=None)
+    worst_s = max((c.metrics["s"] for c in cells if c.metrics.get("s") is not None), default=None)
 
     return RevisionBundle(
         label=label or "",

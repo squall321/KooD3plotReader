@@ -116,6 +116,17 @@ def test_sphere_trust_always_ok():
     assert b.trust["n_gated"] == 0
 
 
+def test_sphere_worst_kpi_is_none_without_values():
+    """값이 하나도 없으면 worst 는 None — 0 이 아니다(HTML KPI 표가 0 을 측정값처럼 찍었다)."""
+    raw = minimal_sphere_sidecar()
+    for run in raw["results_summary"]:
+        for pdata in run["parts"].values():
+            del pdata["peak_g"], pdata["peak_stress"]
+    b = sphere_bundle(raw)
+    assert b.kpi["worst_g"] is None and b.kpi["worst_s"] is None
+    assert sphere_bundle(minimal_sphere_sidecar()).kpi["worst_s"] == 30.0
+
+
 def _legacy(alias=False, builds=False):
     raw = minimal_sphere_sidecar()
     if not alias:
