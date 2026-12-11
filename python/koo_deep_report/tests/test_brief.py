@@ -261,3 +261,22 @@ def test_series_keep_the_peak_in_a_few_dozen_points():
     ranked = [p["part_id"] for p in b["parts"] if p["peak"]["von_mises"]["value"] is not None]
     assert [x["part_id"] for x in b["series"]] == ranked[:SERIES_PARTS]
     assert "series" in b["definitions"] and "report.brief.json 의 series" in render_md(b)
+
+
+def test_glstat_events_in_brief(monkeypatch, tmp_path):
+    """P3 — glstat 사건: 총에너지 표류가 WARN · FAIL 문턱을 처음 넘은 시각, 운동 에너지 최저(반발 시작) — solver_quality 가 낸 것을 그대로."""
+    res = _result()
+    glstat = tmp_path / "glstat"
+    glstat.write_text("", encoding="utf-8")
+    res.sim_info.glstat = glstat
+    _fake_solver_quality(monkeypatch,
+                         audit_run=lambda p: {"available": True, "pass_fail": "FAIL", "flags": ["TE_drift>=5.0%"], "summary": {}},
+                         glstat_events=lambda p: {"te_drift_warn_t": 0.2, "te_drift_fail_t": 0.6, "ke_min_t": 0.3, "ke_min_ratio": 0.25})
+    b = build(res)
+    ev = {e["kind"]: e for e in b["events"]}
+    assert ev["energy_drift_warn"]["t"] == 0.2 and ev["energy_drift_fail"]["t"] == 0.6
+    assert ev["ke_minimum"]["t"] == 0.3 and ev["ke_minimum"]["value"] == 0.25
+    assert [e["t"] for e in b["events"]] == sorted(e["t"] for e in b["events"])
+    assert "ke_minimum" in b["definitions"] and "energy_drift_warn" in b["definitions"]
+    md = render_md(b)
+    assert "총에너지 표류" in md and "운동 에너지 최저" in md

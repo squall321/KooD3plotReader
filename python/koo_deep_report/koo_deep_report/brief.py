@@ -51,6 +51,9 @@ EVENT_DEFINITIONS = {
                     "가장 이른 인터페이스(힘이 0 을 처음 넘은 시각이 아니다). 묶음 접촉(TIED · SPOTWELD)은 뺀다",
     "peak_contact_force": "접촉력 최대 — rcforc 인터페이스 힘 크기의 최대(덱 단위 그대로). 묶음 접촉은 뺀다",
     "erosion_start": "침식 시작 — 솔리드가 처음 지워진 상태의 시각(분석기 metadata.erosion)",
+    "energy_drift_warn": "총에너지 표류가 해석 품질 WARN 문턱(2 %)을 처음 넘은 시각 — glstat(impact solver_quality 와 같은 문턱)",
+    "energy_drift_fail": "총에너지 표류가 해석 품질 FAIL 문턱(5 %)을 처음 넘은 시각 — 그 뒤 수치는 잠정치",
+    "ke_minimum": "운동 에너지가 가장 작아진 시각 — 낙하 · 충격의 최대 변형(반발이 시작되는 때). value 는 그때 남은 운동 에너지 비율(초기 대비)",
 }
 SERIES_DEFINITION = (f"솎은 시계열 — 응력 상위 {SERIES_PARTS}개 파트의 σ_vm 최대(상태마다 파트 요소의 최대)를 "
                      f"{SERIES_POINTS // 2}구간마다 최대 · 최소를 남겨(처음 · 끝 포함) 줄였다. 피크는 남는다. 원 점 수는 n_source")
@@ -151,13 +154,17 @@ def build(result, output_dir: Path | None = None) -> dict:
                                    f"(한 상태 최대 {ero['max_deleted_solids']}개). 지운 요소는 응력 · 변형률 통계에서, 떨어져 나간 절점은 운동 지표에서 뺐다"})
     # 해석 품질 — glstat 에너지 균형(impact solver_quality 게이트: 총에너지 표류 · 모래시계 · 미끄럼 에너지).
     # ASCII glstat 이 없으면 binout 의 glstat 으로. 판정하지 못하면 그 사유를 싣는다 — 안 본 것과 괜찮은 것은 다르다
-    solver, unjudged = None, ""
+    solver, unjudged, gl_events = None, "", {}
     bg = getattr(getattr(result, "binout_data", None), "glstat", None)
     if getattr(sim, "glstat", None) or (bg is not None and bg.t):
         try:
             from koo_impact_report import solver_quality as sq
             solver = (sq.audit_run(sim.glstat) if getattr(sim, "glstat", None)
                       else dict(sq.audit_cycles(_binout_cycles(bg)), source="binout"))
+            # glstat 사건(표류 문턱 · 운동 에너지 최저) — 검출기 판인데 이 함수가 없으면(옛 판) 사건만 뺀다
+            ev_fn = getattr(sq, "glstat_events", None) if getattr(sim, "glstat", None) else getattr(sq, "cycles_events", None)
+            if ev_fn is not None:
+                gl_events = ev_fn(sim.glstat) if getattr(sim, "glstat", None) else ev_fn(_binout_cycles(bg))
         except Exception as e:  # noqa: BLE001 — 검출기가 없거나 glstat 을 못 읽으면 판정 없이 둔다
             unjudged = f"검출기(koo_impact_report.solver_quality)를 쓰지 못했다 — {type(e).__name__}"
         if solver is not None and not solver.get("available"):
@@ -258,6 +265,11 @@ def build(result, output_dir: Path | None = None) -> dict:
                        "value": f["peak_force"], "unit": "덱 단위"})
     if ero.get("max_deleted_solids") and ero.get("first_time") is not None:
         events.append({"t": ero["first_time"], "kind": "erosion_start", "state_index": ero.get("first_state")})
+    for ek, kind in (("te_drift_warn_t", "energy_drift_warn"), ("te_drift_fail_t", "energy_drift_fail")):
+        if gl_events.get(ek) is not None:
+            events.append({"t": gl_events[ek], "kind": kind})
+    if gl_events.get("ke_min_t") is not None:
+        events.append({"t": gl_events["ke_min_t"], "kind": "ke_minimum", "value": gl_events.get("ke_min_ratio")})
     events.sort(key=lambda e: (e["t"], e["kind"], e.get("part_id") or 0))
     series = _series(result, parts, units["stress"])
     definitions = dict(DEFINITIONS)
@@ -384,6 +396,12 @@ def _render(b: dict, table_rows: int) -> str:
                 what = f"접촉력 최대 {_fmt(e['value'])} {e['unit']} — {face}"
             elif e["kind"] == "erosion_start":
                 what = "침식 시작 — 솔리드가 지워지기 시작했다"
+            elif e["kind"] == "energy_drift_warn":
+                what = "총에너지 표류가 2 %(WARN 문턱)를 처음 넘었다"
+            elif e["kind"] == "energy_drift_fail":
+                what = "총에너지 표류가 5 %(FAIL 문턱)를 처음 넘었다 — 그 뒤 수치는 잠정치"
+            elif e["kind"] == "ke_minimum":
+                what = f"운동 에너지 최저 — 남은 비율 {_fmt(e.get('value'))} (최대 변형 · 반발 시작)"
             else:
                 what = e["kind"]
             L.append(f"- t = {_fmt(e['t'])} — {what}")
@@ -397,6 +415,7 @@ def _render(b: dict, table_rows: int) -> str:
     names = {"von_mises": "σ_vm", "plastic_strain": "ε_p", "max_principal": "σ1", "min_principal": "σ3",
              "displacement": "변위", "acceleration": "가속도", "safety_factor": "안전율",
              "first_engage": "첫 접촉 맞물림", "peak_contact_force": "접촉력 최대", "erosion_start": "침식 시작",
+             "energy_drift_warn": "총에너지 표류 WARN", "energy_drift_fail": "총에너지 표류 FAIL", "ke_minimum": "운동 에너지 최저",
              "series": "솎은 시계열"}
     for key_, text in b["definitions"].items():
         L.append(f"- {names.get(key_, key_)} — {text}")
