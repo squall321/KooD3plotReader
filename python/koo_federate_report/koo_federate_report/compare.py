@@ -12,7 +12,9 @@
 """
 from __future__ import annotations
 
+import hashlib
 import math
+import os
 import re
 from statistics import median, pstdev
 
@@ -285,6 +287,18 @@ def _unit_factors(bundles, baseline_idx, policy, warnings) -> list:
 # --------------------------------------------------------------------------
 # 본체
 # --------------------------------------------------------------------------
+def _file_digest(path: str) -> str | None:
+    """입력 파일 바이트의 sha256 — 파일이 없으면(합성 경로) None"""
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
 def _guard_input_sanity(bundles, warnings) -> None:
     """입력 실수 방어 — 조용히 무의미한 보고서를 내지 않는다.
 
@@ -293,20 +307,26 @@ def _guard_input_sanity(bundles, warnings) -> None:
     ② YAML 순서(=리비전 축)와 생성 시각 순서가 어긋나면 추이(trend) 해석이
        뒤집힌다. 순서를 강제하지는 않고 사실만 알린다.
     """
-    # ① 중복 입력 — 경로가 1순위 기준이다. digest 는 서로 다른 파일이 같은
-    #    값을 가질 수 있어(원본을 복사·변형한 리비전) 경로가 다르면 중복으로
-    #    보지 않는다. 경로까지 같을 때만 확실한 실수로 판정한다.
+    # ① 중복 입력 — 같은 경로, 또는 경로는 달라도 파일 바이트가 같은 입력(하드 링크 ·
+    #    심볼릭 링크 · 복사본). 값 digest 는 쓰지 않는다 — 값이 비슷한 리비전(원본을
+    #    복사·변형한 것)을 거짓 양성으로 잡는다. 바이트는 고친 복사본이면 달라 걸리지 않는다.
+    #    실측(12-11): Test_006 의 6deg_radioss/report.json 이 LS-DYNA 판의 하드 링크였는데
+    #    경로 문자열만 봐서 놓쳤다(전 셀 Δ 0 이 경고 없이 나왔다).
     seen = {}
     for i, b in enumerate(bundles):
-        key = (getattr(b, "path", None) or "").strip() or None
-        if not key:
+        path = (getattr(b, "path", None) or "").strip()
+        if not path:
             continue
+        key = _file_digest(path) or path
         if key in seen:
+            first = bundles[seen[key]]
+            same_path = (getattr(first, "path", None) or "").strip() == path
             warnings.append({
                 "code": "duplicate_input",
                 "severity": "ERROR",
-                "message": (f"{bundles[seen[key]].label} 과 {b.label} 이 같은 입력입니다 "
-                            f"— Δ 가 0 으로 나오는 것은 개선이 아니라 중복 입력 때문입니다."),
+                "message": (f"{first.label} 과 {b.label} 이 같은 입력입니다"
+                            + ("" if same_path else " (경로는 다르지만 파일 바이트가 같다 — 하드 링크 · 심볼릭 링크 · 복사본)")
+                            + " — Δ 가 0 으로 나오는 것은 개선이 아니라 중복 입력 때문입니다."),
             })
         else:
             seen[key] = i

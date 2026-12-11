@@ -282,6 +282,28 @@ def test_distinct_paths_not_flagged_duplicate():
     assert "duplicate_input" not in codes
 
 
+def test_same_file_under_other_path_is_duplicate(tmp_path):
+    """경로 문자열이 달라도 같은 파일(하드 링크 · 심볼릭 링크)이거나 바이트까지 같은 복사본이면 Δ 가 전부 0 이다 — 경고한다.
+
+    실측(12-11): Test_006 의 6deg_radioss/report.json 은 LS-DYNA 판 report.json 의 하드 링크였다.
+    「LS-DYNA vs Radioss」 로 넣으면 전 셀 Δ 0 이 경고 없이 나왔다 — 경로만 봐서 놓쳤다.
+    고친 복사본은 바이트가 달라 걸리지 않는다(원본 복사·변형 리비전의 거짓 양성 방지는 그대로).
+    """
+    import os
+    import shutil
+    src = tmp_path / "a.json"
+    src.write_text('{"x": 1}', encoding="utf-8")
+    os.link(src, tmp_path / "hard.json")
+    (tmp_path / "sym.json").symlink_to(src)
+    shutil.copyfile(src, tmp_path / "copy.json")
+    for other in ("hard.json", "sym.json", "copy.json"):
+        codes = _warn_codes([_mini_bundle("A", str(src)), _mini_bundle("B", str(tmp_path / other))])
+        assert "duplicate_input" in codes, other
+    (tmp_path / "edited.json").write_text('{"x": 2}', encoding="utf-8")
+    codes = _warn_codes([_mini_bundle("A", str(src)), _mini_bundle("B", str(tmp_path / "edited.json"))])
+    assert "duplicate_input" not in codes
+
+
 def test_revision_order_warned_when_times_reversed():
     """YAML 순서와 생성 시각 순서가 어긋나면 추이 해석이 뒤집힌다 — 알린다."""
     codes = _warn_codes([_mini_bundle("A", "/x/a.json", "2026-08-02T00:00:00+00:00"),
