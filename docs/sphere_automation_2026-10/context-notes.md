@@ -209,3 +209,33 @@ RSS 실측값이 아직 없다**(mini26 DropSet 삭제로 런이 2개). 측정 �
    있다** — 가드를 하나만 빠뜨리면 0 이 샌다. `None` 으로 맞추는 쪽이 안전하다.
 3. `plastic` 키가 들어가 ε_p 가 빠지기 시작하면 이 자리가 **처음 실제로
    눌린다**. 그때 함께 본다.
+
+## `6deg_radioss/` 는 Radioss 결과가 아니다 — 전부 LS-DYNA 하드 링크 (2026-12-11)
+
+상류가 federate 를 고치다 「`Test_006/6deg_radioss/report.json` 이 LS-DYNA 판의
+하드 링크여서 「LS-DYNA vs Radioss」 비교가 전 셀 Δ 0 으로 나왔다」 고 알려 왔다.
+내 캠페인 폴더 얘기라 범위를 재 보니 **`report.json` 하나가 아니었다.**
+
+| 자리 | 실체 |
+|---|---|
+| `6deg_radioss/report.json` · `report.html` | **LS-DYNA 판과 같은 inode**(111910222, 링크 수 2, sha256 동일) |
+| `6deg_radioss/analysis_results/` 1,144런 | **전부 LS-DYNA 트리와 같은 inode** — 표본 8/8, `analysis_result.json`(112362821)과 파트 CSV(112362774)까지 |
+| `6deg_radioss/Run_*` 1,144폴더 | **Radioss 결과 0개** — `*A001*` · `*T01*` · `*.rad` 0, `d3plot` 0. 런마다 `DropSet.k` · `DynamicRelaxation` · `Output` 뿐 |
+| `radioss_10.txt` | 10줄 (10런 시험 목록) |
+
+→ **그 폴더에 Radioss 해석 결과는 없다.** 준비만 하고 안 돌린 캠페인이고,
+리포트 · 산출 자리가 LS-DYNA 것으로 채워져 있다.
+
+**내 추론이 두 번 틀렸다.** 처음엔 「산출 트리는 진짜이고 report.json 만 링크」 로
+보아 **「진짜 report.json 을 만들면 된다」** 고 생각했다. 산출 트리도 링크였다.
+그 다음엔 「Radioss 런이 있으니 분석기를 돌리면 된다」 고 보았다. 솔버 산출이
+없었다. **inode 를 세고 파일 종류를 센 뒤에야 전모가 나왔다.**
+
+**그래서 고칠 길은 「만들기」 가 아니라 「LS-DYNA 산출을 Radioss 로 보이지 않게
+하기」 다.** 하드 링크를 걷거나 폴더에 표식을 남기는 일이고, `/data` 쓰기이며
+**애초에 왜 그 링크가 생겼는지 모른다** — 사용자 결정으로 남긴다.
+
+**상류 수정의 사정거리.** `99d7371` 은 **최상위 두 파일의 바이트 sha256** 으로
+중복을 잡는다. 그 아래는 못 잡는다 — 누가 `6deg_radioss/analysis_results/` 를
+가리켜 리포트를 새로 만들면 **새 파일이라 해시가 달라지고**, 내용은 LS-DYNA
+숫자인데 Radioss 로 꼬리표가 붙는다. 그쪽에 알렸다.
