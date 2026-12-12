@@ -216,3 +216,13 @@
   None 으로 쓰게 되면 federate 는 따로 할 일이 없다 — a9 의 최종 꼴을 보고 정한다.
 - **시험 돌리기** — federate 브리프 시험은 federate 패키지에 있다(엔진이 비교 dict 의 정본이라). `cd python/koo_federate_report && PYTHONPATH=../koo_deep_report python3 -m pytest tests`.
   PYTHONPATH 가 없으면 그 파일은 통째로 건너뛴다(importorskip).
+
+## 2026-12-12 v60 예행 — 찾아 고친 것
+
+- **제품 — 운동 에너지 최저 t = 0(eeab199)** — airbag 압입 덱은 정지에서 시작해(KE0 = 0) 최저가 t = 0 이었고 브리프에 「운동 에너지 최저 t = 0」
+  (최대 변형 · 반발 시작이 t = 0)이 실렸다. 4b89db2 가 impact_visible 만 봤다 — 정지에서 시작해도 KE 가 변하면 「보인다」. KE 최저는 움직이던 몸이 멈추는
+  순간이라 처음 KE > 0 이고 최저가 시작 뒤일 때만 낸다(하중이 가속해 KE 가 처음보다 줄지 않는 런도 뺀다).
+  **비교기도 같은 규칙을 베껴 「일치」 로 넘겼다** — 독립 계산은 일관성만 본다. 뜻은 실덱 출력을 사람 눈으로 읽어야 잡힌다(값이 「t = 0」 인 사건을 보고 알았다).
+- **하네스 — 내 측정 방식이 틀린 것 둘**(기억 「하네스가 제품을 고발한다」)
+  - erode7 은 binout 에도 glstat 이 없다(ncforc 뿐 — 11-30 에 적어 둔 사실). 비교기가 binout glstat 이 있다고 가정해 멈췄다 → 어디에도 없으면 「사건 없음」 을 기대.
+  - 브리프 run.analyzer_commit 은 판 각인이다(SIF 7732fc5 · 로컬 설치본 v2.4.0-631-ge78ec33-dirty) — 비교에서 뺀다. 차이는 그 칸 하나뿐이었다.
