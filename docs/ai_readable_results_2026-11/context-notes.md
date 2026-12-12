@@ -234,3 +234,16 @@
 - **P6** — 질문 세트 · 채점기 먼저. 평가 LLM(Claude API · 사내 모델)은 갈아 끼우는 자리로 두고 고르는 것은 다음. 이 세션은 API 키를 찾아볼 수 없다(자격 증명 탐색은 막혀 있다) —
   LLM 을 붙일 때 키 · 끝점은 사용자가 준다.
 - **P7** — 브리프는 DynaForge 계약 밖 사이드카. 포털 문서에 읽는 규칙만 낸다. DynaForge 가 반입을 원하는 날 다시 정한다(계약에 넣으면 판 관리가 붙는다).
+
+## 2026-12-12 P6 설계 — 질문 세트 · 채점기 · 브리프 덮음(첫 단계는 런)
+
+- **자리** — `koo_deep_report/brief_eval.py`, 명령 넷: `questions <런 폴더>`(정답 포함) · `prompt q.json`(정답 뺀 것 — LLM 에 줄 것) ·
+  `oracle q.json <폴더>`(브리프만 읽는 결정적 답안기) · `score q.json a.json`.
+- **정답은 원장에서 기계로** — result.json(summary · parts · metadata). 해석 품질 판정은 result.json 의 glstat 시계열을 solver_quality.audit_cycles 로 다시 판정.
+  단위는 result.json 에 없다 — 단위 검출기 산출(브리프 run.units)을 정답 단위로 쓰고 출처에 그렇게 적는다(덮음 계산에서는 동어반복이라 따로 센다).
+- **질문 고르기는 결정적** — 응력 상위 셋 · ε_p 가 없는 파트 · ε_p 가 가장 큰 파트 · 응력이 없는 파트 · 번호가 가장 작은 파트, 런 전체 질문(최대 · 그 파트 · 상태 수 · 끝 시각 ·
+  종료 · 해석 품질 · 파트 수 · 최소 안전율 파트). 20 문항 안팎.
+- **답 꼴** — `{"format": "koo.eval_answers", "answers": {"Q01": {"value": …, "unit": …}}}`. 자료에 없거나 정의되지 않으면 `value: null`.
+- **채점** — 수치는 상대 0.5 %(LLM 의 반올림 허용, 틀린 값은 잡는다), 단위는 답에 있으면 맞아야 한다. 판정 다섯 —
+  correct · wrong · hallucinated(정답이 없음인데 값을 댐) · abstained(값이 있는데 없다고 함) · unit_mismatch. 지표 — 정답률 · 수치 정확도 · 지어낸 답 비율 · 모른다 비율.
+- **브리프 덮음** — 답안기는 brief_query 의 읽기(_brief · _part)로만 답한다 = 「브리프 + 질의 도구」 로 답이 나오나. LLM 없이 브리프의 빈 곳을 찾는다.
