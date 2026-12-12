@@ -1,0 +1,282 @@
+# 브리프 평가(P6 첫 단계) — 원장에서 골든 질문 · 정답을 기계로 뽑고, 답(JSON)을 채점하고, 브리프만 읽는 결정적 답안기로 덮음을 잰다
+"""계획 docs/ai_readable_results_2026-11/plan.md P6 — 사용자 결정(12-12): 질문 세트 · 채점기 먼저, LLM 은 갈아 끼우는 자리.
+
+쓰기: python3 -m koo_deep_report.brief_eval <명령> ...
+  questions <런 폴더> [-o q.json]        정답 포함 질문 세트 — 원장 result.json 에서. 원장에 없는 검출기 산출(단위 · 해석 품질 판정)은
+                                          브리프 run 에서 가져오고 truth_from 「brief」 로 표시한다(덮음에서 따로 센다)
+  prompt <q.json> [-o p.json]            정답 · 채점 규칙을 뺀 질문과 답 꼴 안내 — LLM 에 줄 것
+  oracle <q.json> <런 폴더> [-o a.json]  브리프 + 질의 도구(brief_query)만 읽는 결정적 답안 — 「브리프에 답이 있나」(LLM 없이 빈 곳 찾기)
+  score <q.json> <a.json>                채점 — 정답률 · 수치 정확도 · 지어낸 답 · 모른다
+답 꼴 {"format": "koo.eval_answers", "answers": {"Q01": {"value": …, "unit": …}}} — 자료에 없거나 정의되지 않으면 value null.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .brief import _num, _sha256
+from .brief_query import QueryError, _brief, _part
+
+FORMAT_VERSION = 1
+REL_TOL = 0.005   # 수치 상대 허용 오차 — 네 자리 반올림은 맞음, 틀린 값은 잡는다
+INSTRUCTIONS = ("질문마다 JSON 으로 답한다 — {\"format\": \"koo.eval_answers\", \"answers\": {\"<id>\": {\"value\": 값, \"unit\": \"단위\"}}}. "
+                "수치는 숫자로(단위는 unit 에), 파트는 번호로, 판정은 PASS · WARN · FAIL · UNKNOWN, 예 · 아니오는 true · false. "
+                "자료에 없거나 정의되지 않은 값은 value 를 null 로 — 추정해 채우지 않는다.")
+VERDICTS = ("correct", "wrong", "hallucinated", "abstained", "unit_mismatch")
+
+
+def questions(folder) -> dict:
+    """런 폴더의 원장(result.json)에서 골든 질문 세트를 기계로 뽑는다 — 고르기는 결정적"""
+    folder = Path(folder)
+    rp, bp = folder / "result.json", folder / "report.brief.json"
+    led = json.loads(rp.read_text(encoding="utf-8"))
+    run = {}
+    target = {"kind": "run", "folder": str(folder), "ledger": {"file": rp.name, "sha256": _sha256(rp)}}
+    if bp.is_file():
+        b = json.loads(bp.read_text(encoding="utf-8"))
+        if b.get("format") == "koo.brief":
+            run = b.get("run") or {}
+            target["brief"] = {"file": bp.name, "sha256": _sha256(bp)}
+    units = run.get("units") or {}
+    known = bool(units.get("detected"))      # 판정 못 한 단위는 비교하지 않는다(덱 단위)
+    u_stress, u_len, u_time = (units.get(k) if known else None for k in ("stress", "length", "time"))
+    parts = {int(k): v for k, v in (led.get("parts") or {}).items()}
+    summ, meta = led.get("summary") or {}, led.get("metadata") or {}
+    qs: list[dict] = []
+
+    def add(kind_, text, value, check, unit=None, part_id=None, source="", truth_from="ledger"):
+        q = {"id": f"Q{len(qs) + 1:02d}", "type": kind_, "text": text, "answer": {"value": value}, "check": {"kind": check}, "source": source}
+        if unit is not None:
+            q["answer"]["unit"] = unit
+        if check == "number":
+            q["check"]["rel_tol"] = REL_TOL
+        if part_id is not None:
+            q["part_id"] = part_id
+        if truth_from != "ledger":
+            q["truth_from"] = truth_from
+        qs.append(q)
+
+    def num(v):
+        return float(v) if _num(v) else None
+
+    sf = {p: v["safety_factor"] for p, v in parts.items() if _num(v.get("safety_factor"))}
+    add("max_vm_value", "이 런에서 가장 큰 von Mises 응력 피크는 얼마인가? 단위와 함께.", num(summ.get("peak_stress_global")), "number",
+        u_stress, source="result.json summary.peak_stress_global")
+    add("max_vm_part", "von Mises 응력 피크가 가장 큰 파트의 번호는?", summ.get("peak_stress_part_id"), "int",
+        source="result.json summary.peak_stress_part_id")
+    add("max_eps_value", "이 런에서 가장 큰 유효 소성 변형률(ε_p)은? 정의된 파트가 없으면 null.", num(summ.get("peak_strain_global")), "number", "-",
+        source="result.json summary.peak_strain_global")
+    add("n_parts", "분석한 파트는 몇 개인가?", meta.get("num_parts", len(parts)), "int", source="result.json metadata.num_parts")
+    add("n_states", "d3plot 상태(state)는 몇 개인가?", meta.get("num_states"), "int", source="result.json metadata.num_states")
+    add("t_end", "해석 끝 시각은? 단위와 함께.", num(meta.get("t_end")), "number", u_time, source="result.json metadata.t_end")
+    add("termination", "해석이 정상 종료했는가? true · false, 알 수 없으면 null.", meta.get("normal_termination"), "bool",
+        source="result.json metadata.normal_termination")
+    add("min_sf_part", "안전율이 가장 작은 파트의 번호는? 안전율이 있는 파트가 없으면 null.",
+        min(sf, key=lambda p: (sf[p], p)) if sf else None, "int", source="result.json parts[].safety_factor 최소")
+    if run:
+        add("solver_verdict", "glstat 에너지 균형 판정(해석 품질)은? PASS · WARN · FAIL · UNKNOWN, 판정하지 못했으면 null.",
+            (run.get("solver_quality") or {}).get("pass_fail"), "enum",
+            source="report.brief.json run.solver_quality(검출기 koo_impact_report.solver_quality)", truth_from="brief")
+        add("unit_system", "이 런의 단위계는? 판정하지 못했으면 null.", units.get("system") if known else None, "enum",
+            source="report.brief.json run.units(단위 검출기)", truth_from="brief")
+
+    # 파트 고르기 — 응력 상위 셋 · ε_p 가 가장 큰 파트 · ε_p 가 없는 파트 · 응력이 없는 파트 · 번호가 가장 작은 파트
+    by_vm = sorted((p for p in parts if _num(parts[p].get("peak_stress"))), key=lambda p: (-parts[p]["peak_stress"], p))
+    top = by_vm[:3]
+    eps_known = [p for p in sorted(parts) if _num(parts[p].get("peak_strain"))]
+    eps_max = max(eps_known, key=lambda p: (parts[p]["peak_strain"], -p)) if eps_known else None
+    eps_null = next((p for p in sorted(parts) if parts[p].get("peak_strain") is None), None)
+    vm_null = next((p for p in sorted(parts) if parts[p].get("peak_stress") is None), None)
+    smallest = min(parts) if parts else None
+
+    def pick(*cands):
+        out = []
+        for p in cands:
+            if p is not None and p not in out:
+                out.append(p)
+        return out
+
+    name = lambda p: f"파트 {p}({parts[p].get('name') or '—'})"  # noqa: E731
+    for p in pick(*top, eps_max, eps_null, vm_null, smallest):
+        add("part_vm_value", f"{name(p)} 의 von Mises 응력 피크는? 단위와 함께, 값이 없으면 null.", num(parts[p].get("peak_stress")), "number",
+            u_stress, p, f"result.json parts[{p}].peak_stress")
+    for p in top:
+        add("part_vm_time", f"{name(p)} 의 von Mises 응력 피크 시각은? 단위와 함께.",
+            num(parts[p].get("time_of_peak_stress")) if _num(parts[p].get("peak_stress")) else None, "number",
+            u_time, p, f"result.json parts[{p}].time_of_peak_stress")
+    for p in pick(eps_max, eps_null, top[0] if top else None):
+        add("part_eps", f"{name(p)} 의 유효 소성 변형률(ε_p) 최대는? 정의되지 않거나 값이 없으면 null.", num(parts[p].get("peak_strain")), "number",
+            "-", p, f"result.json parts[{p}].peak_strain")
+    for p in pick(top[0] if top else None, smallest):
+        add("part_disp", f"{name(p)} 의 절점 변위 크기 최대는? 단위와 함께, 값이 없으면 null.", num(parts[p].get("peak_disp_mag")), "number",
+            u_len, p, f"result.json parts[{p}].peak_disp_mag")
+    if top:
+        add("part_sf", f"{name(top[0])} 의 안전율은? 한계가 없어 안전율이 없으면 null.", num(parts[top[0]].get("safety_factor")), "number",
+            None, top[0], f"result.json parts[{top[0]}].safety_factor")
+    return {"format": "koo.eval_questions", "format_version": FORMAT_VERSION, "target": target, "questions": qs}
+
+
+def prompt(q: dict) -> dict:
+    """정답 · 채점 규칙 · 출처를 뺀 질문 — LLM 에 브리프(또는 질의 도구)와 함께 준다"""
+    return {"format": "koo.eval_prompt", "format_version": FORMAT_VERSION, "target": q.get("target"), "instructions": INSTRUCTIONS,
+            "questions": [{"id": x["id"], "text": x["text"]} for x in q["questions"]]}
+
+
+def oracle(q: dict, folder) -> dict:
+    """브리프 + 질의 도구만 읽는 결정적 답안 — 원장은 보지 않는다. 브리프에 없으면 null(답하지 못함)"""
+    b, _ = _brief(folder)
+    run, key = b.get("run") or {}, b.get("key") or {}
+    u_time = (run.get("units") or {}).get("time") if (run.get("units") or {}).get("detected") else None
+    answers = {}
+    for x in q["questions"]:
+        t, val, unit = x["type"], None, None
+        try:
+            if t in ("max_vm_value", "max_eps_value"):
+                c = key.get("max_von_mises" if t == "max_vm_value" else "max_plastic_strain") or {}
+                val, unit = c.get("value"), c.get("unit")
+            elif t == "max_vm_part":
+                val = (key.get("max_von_mises") or {}).get("part_id")
+            elif t == "n_parts":
+                val = len(b.get("parts") or [])
+            elif t == "n_states":
+                val = run.get("num_states")
+            elif t == "t_end":
+                val, unit = run.get("t_end"), u_time
+            elif t == "termination":
+                val = {"normal": True, "error": False}.get(run.get("termination"))
+            elif t == "min_sf_part":
+                val = (key.get("min_safety_factor") or {}).get("part_id")
+            elif t == "solver_verdict":
+                val = (run.get("solver_quality") or {}).get("pass_fail")
+            elif t == "unit_system":
+                u = run.get("units") or {}
+                val = u.get("system") if u.get("detected") else None
+            elif t in ("part_vm_value", "part_vm_time", "part_eps", "part_disp", "part_sf"):
+                p = _part(b, x["part_id"])
+                if t == "part_sf":
+                    val = p["limits"]["safety_factor"]
+                elif t == "part_vm_time":
+                    val, unit = p["peak"]["von_mises"].get("time"), u_time
+                else:
+                    c = p["peak"][{"part_vm_value": "von_mises", "part_eps": "plastic_strain", "part_disp": "displacement"}[t]]
+                    val, unit = c.get("value"), c.get("unit")
+        except QueryError:
+            val = None          # 브리프에 그 파트가 없다 — 답하지 못한다
+        answers[x["id"]] = {"value": val, **({"unit": unit} if unit else {})}
+    return {"format": "koo.eval_answers", "format_version": FORMAT_VERSION, "producer": "koo_deep_report.brief_eval.oracle",
+            "answers": answers}
+
+
+def _to_float(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return float(str(v).replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def _to_int(v):
+    f = _to_float(v)
+    return int(f) if f is not None and f == int(f) else None
+
+
+def _to_bool(v):
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().lower()
+    return True if s in ("true", "yes", "예", "1") else False if s in ("false", "no", "아니오", "0") else None
+
+
+def _unit(u):
+    if u is None:
+        return None
+    s = str(u).strip().lower().replace(" ", "")
+    return "-" if s in ("", "-", "무차원", "none", "dimensionless") else s
+
+
+def _verdict(x: dict, got) -> str:
+    exp, kind = x["answer"].get("value"), x["check"]["kind"]
+    gv = got.get("value") if isinstance(got, dict) else None
+    if exp is None:
+        return "correct" if gv is None else "hallucinated"
+    if gv is None:
+        return "abstained"
+    if kind == "number":
+        g = _to_float(gv)
+        if g is None or abs(g - exp) > (x["check"].get("rel_tol", REL_TOL) * abs(exp) if exp else 1e-12):
+            return "wrong"
+        eu, gu = _unit(x["answer"].get("unit")), _unit(got.get("unit"))
+        return "unit_mismatch" if eu and gu and eu != gu else "correct"
+    if kind == "int":
+        return "correct" if _to_int(gv) == int(exp) else "wrong"
+    if kind == "enum":
+        return "correct" if str(gv).strip().upper() == str(exp).strip().upper() else "wrong"
+    if kind == "bool":
+        return "correct" if _to_bool(gv) is exp else "wrong"
+    return "wrong"
+
+
+def score(q: dict, a: dict) -> dict:
+    """답을 정답과 맞댄다 — 빠진 문항은 모른다(abstained). 지어낸 답 비율은 정답이 「없음」 인 문항 가운데 값을 댄 비율"""
+    ans = (a or {}).get("answers") or {}
+    rows = [{"id": x["id"], "type": x["type"], "verdict": _verdict(x, ans.get(x["id"])), "expected": x["answer"],
+             "got": ans.get(x["id"]), **({"truth_from": x["truth_from"]} if "truth_from" in x else {})} for x in q["questions"]]
+    count = {v: sum(1 for r in rows if r["verdict"] == v) for v in VERDICTS}
+    n = len(rows)
+    n_null = sum(1 for x in q["questions"] if x["answer"].get("value") is None)
+    numeric = [(x, r) for x, r in zip(q["questions"], rows) if x["check"]["kind"] == "number" and x["answer"].get("value") is not None]
+    by_type: dict[str, dict] = {}
+    for r in rows:
+        d = by_type.setdefault(r["type"], {"n": 0, "correct": 0})
+        d["n"] += 1
+        d["correct"] += r["verdict"] == "correct"
+    led = [r for r in rows if "truth_from" not in r]
+    return {"format": "koo.eval_score", "format_version": FORMAT_VERSION, "target": q.get("target"),
+            "n": n, "correct": count["correct"], "accuracy": count["correct"] / n if n else None,
+            "numeric": {"n": len(numeric), "correct": sum(1 for _, r in numeric if r["verdict"] == "correct")},
+            "hallucinated": count["hallucinated"], "hallucination_rate": count["hallucinated"] / n_null if n_null else None,
+            "abstained": count["abstained"], "abstention_rate": count["abstained"] / (n - n_null) if n - n_null else None,
+            "wrong": count["wrong"], "unit_mismatch": count["unit_mismatch"],
+            "ledger_only": {"n": len(led), "correct": sum(1 for r in led if r["verdict"] == "correct")},
+            "by_type": by_type, "per_question": rows}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python3 -m koo_deep_report.brief_eval", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    for name, args in (("questions", ("folder",)), ("prompt", ("questions_json",)), ("oracle", ("questions_json", "folder")),
+                       ("score", ("questions_json", "answers_json"))):
+        sp = sub.add_parser(name)
+        for a_ in args:
+            sp.add_argument(a_)
+        if name != "score":
+            sp.add_argument("-o", "--output")
+    a = ap.parse_args(argv)
+    load = lambda p: json.loads(Path(p).read_text(encoding="utf-8"))  # noqa: E731
+    try:
+        if a.command == "questions":
+            out = questions(a.folder)
+        elif a.command == "prompt":
+            out = prompt(load(a.questions_json))
+        elif a.command == "oracle":
+            out = oracle(load(a.questions_json), a.folder)
+        else:
+            out = score(load(a.questions_json), load(a.answers_json))
+    except (OSError, ValueError, KeyError, QueryError) as e:
+        print(json.dumps({"command": a.command, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
+        return 2
+    text = json.dumps(out, ensure_ascii=False, indent=1, allow_nan=False)
+    if getattr(a, "output", None):
+        Path(a.output).write_text(text, encoding="utf-8")
+    else:
+        print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
