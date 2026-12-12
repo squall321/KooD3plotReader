@@ -207,6 +207,9 @@
     경고 없이 나왔다. 원 설계(fed0aa8)가 digest 를 뺀 까닭은 「값 digest 는 복사 · 변형 리비전에서 거짓 양성」 — 파일 바이트 sha256 은 고친 복사본이면 달라 그 걱정이 없다(99d7371).
   - 옛 빌드 ε_p — 브리프는 Q-LEGACY 로 빼는데 federate 는 그대로 비교했다(metric e 참피크 123.3). sphere 어댑터가 브리프와 같은 규칙으로 비우고 legacy_strain 경고(03d47fc).
   - sphere worst_g · worst_s 가 값이 하나도 없으면 0.0(158eea7).
+  - 「다른 파일에 담긴 같은 해석」(a9 지적 12-12) — 6deg_radioss 는 런 산출(analysis_results 1,144런 · 파트 CSV)까지 하드 링크고 Radioss 산출은 0개다.
+    그 폴더로 리포트를 새로 만들면 바이트가 달라 99d7371 을 빠져나간다. 쌍마다 셀 값이 지표 전부 같으면 identical_values(WARN, b81b3a0).
+    a9 는 런 폴더 집합을 제안했지만 값으로 봤다 — impact 페이로드엔 런 폴더 이름이 없고, 후처리만 다른 같은 캠페인 비교(정당한 쓰임)를 이름만으로 걸면 거짓 경보다.
 - **남은 것** — sphere parts[pid].plastic · strain_min(a9 사용자 승인 대기)이 실리면 federate sphere 어댑터도 그 파트 ε_p 를 비울지. 지금 sphere 가 탄성 파트 peak_strain 을
   None 으로 쓰게 되면 federate 는 따로 할 일이 없다 — a9 의 최종 꼴을 보고 정한다.
 - **시험 돌리기** — federate 브리프 시험은 federate 패키지에 있다(엔진이 비교 dict 의 정본이라). `cd python/koo_federate_report && PYTHONPATH=../koo_deep_report python3 -m pytest tests`.

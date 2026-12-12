@@ -220,5 +220,8 @@ Test_006 의 두 report.json(LS-DYNA · 6deg_radioss)과 Test_Impact_A 두 판 �
   Test_006 을 넣으면 참피크 123.3 이 나왔다(독립 해석 0.005 안팎). 어댑터가 캠페인 브리프와 같은 규칙(peak_plastic_strain 별칭 ·
   tool_builds 둘 다 있어야 믿는다)으로 ε_p 를 비우고 compare 가 legacy_strain(WARN)을 낸다 — 다른 지표로 비교해도 낸다.
 - **sphere worst_g · worst_s 0 위장(158eea7)** — 값이 하나도 없으면 0.0 이 KPI 표에 측정값처럼 찍혔다. None.
+- **다른 파일에 담긴 같은 해석(b81b3a0, a9 지적)** — 6deg_radioss 는 런 산출까지 하드 링크(Radioss 산출 0개)라, 그 폴더로 리포트를
+  새로 만들면 바이트는 달라도 숫자는 LS-DYNA 그대로다. 쌍마다 셀 값이 지표 전부 같으면 identical_values(WARN — 후처리만 다른
+  같은 해석의 비교는 정당한 쓰임이라 ERROR 아님). 런 폴더 이름은 impact 페이로드에 없어 값으로 본다.
 - **AI 캠페인 브리프(ba4936f · 58250d3)** — CLI 가 HTML 곁에 `<줄기>.campaign_brief.json · .md` 를 쓴다(koo_deep_report.brief_campaign).
   설계와 까닭은 docs/ai_readable_results_2026-11/context-notes.md 「P4 federate 캠페인 브리프」.

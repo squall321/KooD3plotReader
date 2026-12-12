@@ -51,7 +51,8 @@
 - [x] federate 어댑터(ba4936f) · CLI 곁 파일(58250d3) — 리비전별 참피크(미판정 셀이면 표시) · 셀 Δ(HTML 요약 규칙) · 악화한 셀 · 파트(기준 순위) · 거동 전이 · 소견 변화,
       품질 Q-GATED + 엔진 경고 전부(Q-UNIT · Q-LEGACY · Q-COMPARE, ERROR 는 md 맨 위). 출처는 HTML sha256(+ --json). 시험 열, 실데이터 Test_006 · Test_Impact_A
 - [x] 길에 본 federate 결함 — 중복 입력을 경로 문자열만 봐 하드 링크를 놓침(99d7371, Test_006 6deg_radioss 가 LS-DYNA 판의 하드 링크),
-      옛 빌드 sphere ε_p 를 그대로 비교(03d47fc, metric e 참피크 123.3), worst_g · worst_s 0 위장(158eea7)
+      옛 빌드 sphere ε_p 를 그대로 비교(03d47fc, metric e 참피크 123.3), worst_g · worst_s 0 위장(158eea7),
+      다른 파일에 담긴 같은 해석(b81b3a0 identical_values — a9 지적: 6deg_radioss 는 런 산출까지 하드 링크)
 - [ ] sphere parts[pid].plastic · strain_min 이 생기면 federate sphere 어댑터도 그 파트 ε_p 를 비울지 — a9 키가 실린 뒤(브리프는 이미 쓴다)
 - [ ] v60 꾸러미 /data/koopark/Post_v60 — v59 헤드 기준 · 로컬 예행(브리프 ε_p reason · glstat 사건 · federate 브리프 · federate 결함 셋 · sphere CLI 절)
 
@@ -60,7 +61,7 @@
 - [x] SmartTwinMCP 도구 셋 제안서 `mcp-tools-proposal.md`(420422e) → smarttwinmcp-c8 에 알림(12-03, 정본은 KooSlurm dashboard/smarttwin_mcp — 그 세션이 관리)
 - [x] SIF 명령 이름 `koo_brief` — scripts/build_module.sh 래퍼(koo_ontology 꼴) · def %help · %test(0471b3b, 로컬 — v58 감). 래퍼 블록만 떼어 만든 래퍼로 --help · parts · 없는 파트 rc 2 확인
 - [x] v57 헤드 SIF(f44f44b) 안에서 `python3 -m koo_deep_report.brief_query` — parts · part · series · events · worst rc 0, 없는 파트 rc 2 → smarttwinmcp-c8 에 알림(12-03)
-- [ ] smarttwinmcp-c8 답 — 도구 셋을 그쪽이 올릴지, 초안을 여기서 쓸지
+- [x] smarttwinmcp-c8 답 — 그쪽이 올림(KooSlurm b9afc047 — result_brief · result_query · result_compare)
 
 ## P6. 평가
 - [ ] 골든 질문 세트(원장에서 기계로) · 정답률 · 지어낸 답 비율 · 판마다 회귀
