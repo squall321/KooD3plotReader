@@ -56,7 +56,8 @@
 - [ ] sphere parts[pid].plastic · strain_min 이 생기면 federate sphere 어댑터도 그 파트 ε_p 를 비울지 — a9 키가 실린 뒤(브리프는 이미 쓴다)
 - [x] v60 꾸러미 /data/koopark/Post_v60 — v59 헤드(7732fc5) 기준 · 로컬 예행(eeab199) 어긋남 0 · 62곳(12-12). 브리프 ε_p reason · glstat 사건(독립 계산) ·
       federate 결함 넷 · federate 브리프 · sphere CLI 절. 예행에서 고친 것 — KE 최저 t = 0(eeab199), 비교기 쪽 실수 둘(erode7 glstat 없음 · 판 각인)
-- [ ] v60 push · 굽기 — 사용자 승인. a9 문서 둘(c438c86 · 0a6c0e1)이 함께 깔려 있다
+- [x] v60 push 7732fc5..7b5e6ff(사용자 승인 12-12, a9 문서 둘 c438c86 · 0a6c0e1 포함) · pykoocae-53 에 굽기 요청
+- [ ] v60 배포 확인 — 헤드 SIF 로 `check_v60.sh <SIF> v60_head` → `cmp_v60.py v59 v60_head local`(굽는 동안 push · apptainer/ · scripts/ 금지)
 
 ## P5. 질의 창구
 - [x] 읽기 전용 질의 `python3 -m koo_deep_report.brief_query` — show · parts · part · series · events · compare · worst(12ba392), 시험 여섯 · 실폴더 넷
