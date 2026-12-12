@@ -68,8 +68,14 @@
 - [x] v57 헤드 SIF(f44f44b) 안에서 `python3 -m koo_deep_report.brief_query` — parts · part · series · events · worst rc 0, 없는 파트 rc 2 → smarttwinmcp-c8 에 알림(12-03)
 - [x] smarttwinmcp-c8 답 — 그쪽이 올림(KooSlurm b9afc047 — result_brief · result_query · result_compare)
 
-## P6. 평가
-- [ ] 골든 질문 세트(원장에서 기계로) · 정답률 · 지어낸 답 비율 · 판마다 회귀
+## P6. 평가(사용자 결정 12-12 — 질문 세트 · 채점기 먼저, LLM 은 갈아 끼우는 자리로 두고 고르는 것은 다음)
+- [ ] 설계 — 질문 종류 · 정답을 원장에서 뽑는 규칙 · 답 꼴(JSON) · 채점 규칙(수치 허용 오차 · 없는 값 · 지어낸 답)
+- [ ] 질문 생성기 — 런(deep result.json · analysis_result.json) · 캠페인(report.json · 비교 dict)에서 기계로, 시험 먼저
+- [ ] 채점기 — 답 JSON 을 정답과 맞대 정답률 · 수치 정확도 · 지어낸 답(정답이 없음인데 숫자) 비율
+- [ ] 브리프 덮음 — 브리프만 읽는 결정적 답안기로 채점해 「브리프에 답이 있나」 를 잰다(LLM 없이 브리프의 빈 곳 찾기)
+- [ ] 실폴더 — v60 꾸러미 산출(deep 셋 · impact · sphere · federate)로 돌려 덮음 표
+- [ ] LLM 고르기 — 사용자 결정(Claude API · 사내 모델)
 
-## P7. 연동
-- [ ] DynaForge 반입 검토 요청 · 포털 문서
+## P7. 연동(사용자 결정 12-12 — 계약 밖 사이드카)
+- [ ] 브리프 읽는 규칙 문서(파일 · 판 · 키 · 없는 값 · 품질 코드 · 찾는 법 · 질의 CLI) → 포털(hwaxportal-71)에 알림
+- [ ] DynaForge 반입은 그쪽이 원하는 날 다시 정한다(지금은 계약에 넣지 않는다)

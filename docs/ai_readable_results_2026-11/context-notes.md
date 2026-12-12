@@ -228,3 +228,9 @@
   - 브리프 run.analyzer_commit 은 판 각인이다(SIF 7732fc5 · 로컬 설치본 v2.4.0-631-ge78ec33-dirty) — 비교에서 뺀다. 차이는 그 칸 하나뿐이었다.
 - **결과** — 로컬 예행(eeab199) 어긋남 0 · 62곳. 실데이터에서 고친 것이 다 보인다 — Test_006 metric e 참피크 123.33 → 없음(legacy_strain), 하드 링크 쌍
   duplicate_input ERROR, impact 두 판 identical_values WARN(페이로드 결과 625줄이 같다 — 독립), federate 브리프 md 5.7~6.4 KB, impact · sphere 산출은 v59 그대로.
+
+## 2026-12-12 P6 · P7 결정(사용자)
+
+- **P6** — 질문 세트 · 채점기 먼저. 평가 LLM(Claude API · 사내 모델)은 갈아 끼우는 자리로 두고 고르는 것은 다음. 이 세션은 API 키를 찾아볼 수 없다(자격 증명 탐색은 막혀 있다) —
+  LLM 을 붙일 때 키 · 끝점은 사용자가 준다.
+- **P7** — 브리프는 DynaForge 계약 밖 사이드카. 포털 문서에 읽는 규칙만 낸다. DynaForge 가 반입을 원하는 날 다시 정한다(계약에 넣으면 판 관리가 붙는다).
