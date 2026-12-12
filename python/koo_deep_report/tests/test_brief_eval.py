@@ -139,3 +139,80 @@ def test_cli_roundtrip(tmp_path, capsys):
     s = json.loads(capsys.readouterr().out)
     assert s["accuracy"] == 1.0
     assert "answer" not in json.loads(pf.read_text(encoding="utf-8"))["questions"][0]
+
+
+# ---- 캠페인(impact · sphere · federate) — 원장은 report.json · 비교 dict, 답안기는 캠페인 브리프만 읽는다 ----
+def _impact_report():
+    """impact report.json 꼴 — 위치 셋 · 파트 둘 + 임팩터(파트 9). 임팩터 응력이 가장 크지만 기기 응답이 아니라 뺀다"""
+    rows = []
+    for i, pos in enumerate(("P1", "P2", "P3")):
+        rows += [{"pos_id": pos, "face": "F5", "x": 10.0 * i, "y": 0.0, "part_id": 1, "peak_stress": 100.0 + 50 * i, "peak_g": 1e6 * (3 - i),
+                  "peak_strain": None, "peak_disp": 0.1},
+                 {"pos_id": pos, "face": "F5", "x": 10.0 * i, "y": 0.0, "part_id": 2, "peak_stress": 80.0, "peak_g": 5e5,
+                  "peak_strain": None, "peak_disp": 0.2},
+                 {"pos_id": pos, "face": "F5", "x": 10.0 * i, "y": 0.0, "part_id": 9, "peak_stress": 9999.0, "peak_g": 1e9,
+                  "peak_strain": None, "peak_disp": 5.0}]
+    sq = {"P1": {"available": True, "pass_fail": "PASS", "summary": {"impact_visible": True}},
+          "P2": {"available": True, "pass_fail": "FAIL", "summary": {"impact_visible": True}},
+          "P3": {"available": True, "pass_fail": "PASS", "summary": {"impact_visible": False}}}
+    return {"project_name": "T", "results": rows, "positions_by_face": {"F5": [{"pos_id": p, "x": 0.0, "y": 0.0} for p in ("P1", "P2", "P3")]},
+            "parts": [{"part_id": 1, "name": "A"}, {"part_id": 2, "name": "B"}], "impactor": {"type": "Sphere", "part_id": 9, "radius": 8.0},
+            "solver_quality": sq, "sim_params": {"units": "ton-mm-s"}, "yield_stress_used": {"1": 120.0},
+            "yield_exceedances": [{"pos_id": "P2", "part_id": 1, "peak_stress": 150.0, "yield_stress": 120.0, "safety_factor": 0.8},
+                                  {"pos_id": "P3", "part_id": 1, "peak_stress": 200.0, "yield_stress": 120.0, "safety_factor": 0.6},
+                                  {"pos_id": "P1", "part_id": 9, "peak_stress": 9999.0, "yield_stress": 120.0, "safety_factor": 0.01}],
+            "findings": [], "load_issues": []}
+
+
+def test_impact_campaign_questions_and_oracle(tmp_path):
+    from koo_deep_report.brief_campaign import beside
+    r = tmp_path / "report.json"
+    r.write_text(json.dumps(_impact_report()), encoding="utf-8")
+    bp = beside("impact", r)
+    q = brief_eval.questions(r, brief=bp)
+    assert q["target"]["kind"] == "impact"
+    by = {x["type"]: x for x in q["questions"]}
+    assert by["c_max_vm_value"]["answer"]["value"] == 200.0 and by["c_max_vm_case"]["answer"]["value"] == "P3"   # 임팩터(9999)를 뺐다
+    assert by["c_n_exceed"]["answer"]["value"] == 2 and by["c_n_no_impact"]["answer"]["value"] == 1
+    assert by["c_n_solver_fail"]["answer"]["value"] == 1 and by["c_impactor_part"]["answer"]["value"] == 9
+    assert by["c_max_eps_value"]["answer"]["value"] is None
+    s = brief_eval.score(q, brief_eval.oracle(q, bp))
+    assert s["accuracy"] == 1.0, [x for x in s["per_question"] if x["verdict"] != "correct"]
+
+
+def test_campaign_without_limits_has_no_exceed_count(tmp_path):
+    """항복 한계가 없으면 「넘은 런 수」 는 0 이 아니라 없음 — 판정하지 않았다"""
+    d = _impact_report()
+    d["yield_stress_used"], d["yield_exceedances"] = {}, []
+    r = tmp_path / "report.json"
+    r.write_text(json.dumps(d), encoding="utf-8")
+    q = brief_eval.questions(r)
+    assert next(x for x in q["questions"] if x["type"] == "c_n_exceed")["answer"]["value"] is None
+
+
+def test_federate_campaign_questions_and_oracle(tmp_path):
+    import pytest
+    pytest.importorskip("koo_federate_report.compare")
+    from koo_deep_report.brief_campaign import beside
+    cmp_ = {"kind": "impact", "baseline_idx": 0, "metric": "g", "g_divisor": 9810.0, "unit_labels": {"acc": "mm/s²"},
+            "revisions": [{"index": 0, "label": "A", "is_baseline": True, "project": "A", "n_cells": 2, "n_parts": 1, "unmatched_parts": []},
+                          {"index": 1, "label": "B 판 2", "is_baseline": False, "project": "B", "n_cells": 2, "n_parts": 1, "unmatched_parts": []}],
+            "cells": [], "parts": [], "kpi": {"metric": "g", "metric_label": "peak acc", "n_cells": 2, "n_comparable": 1, "n_gated": 1,
+                                              "true_peak_per_rev": [98100.0, 78480.0], "true_peak_cell": ["C1", "C1"],
+                                              "true_peak_delta_pct": [0.0, -20.0], "worst_per_rev": [98100.0, 78480.0]},
+            "behavior_transitions": {"per_rev": [{"label": "A", "entries": [], "n_changed": 0}, {"label": "B", "entries": [], "n_changed": 0}],
+                                     "n_changed_cells": 0}, "findings_diff": [], "coverage": {}, "provenance": [],
+            "warnings": [{"code": "duplicate_input", "severity": "ERROR", "message": "같은 입력"}]}
+    j, h = tmp_path / "fed.json", tmp_path / "fed.html"
+    j.write_text(json.dumps(cmp_), encoding="utf-8")
+    h.write_text("<html></html>", encoding="utf-8")
+    bp = beside("federate", j, h)
+    q = brief_eval.questions(j, brief=bp)
+    by = {}
+    for x in q["questions"]:
+        by.setdefault(x["type"], []).append(x)
+    assert q["target"]["kind"] == "federate" and by["f_baseline"][0]["answer"]["value"] == "A"    # 이름표에 공백(「B 판 2」)이 있어도 찾는다
+    assert [x["answer"]["value"] for x in by["f_true_peak"]] == [10.0, 8.0]          # HTML 처럼 G(÷ 9810)
+    assert by["f_delta_pct"][0]["answer"]["value"] == -20.0 and by["f_engine_error"][0]["answer"]["value"] is True
+    s = brief_eval.score(q, brief_eval.oracle(q, bp))
+    assert s["accuracy"] == 1.0, [x for x in s["per_question"] if x["verdict"] != "correct"]

@@ -4,8 +4,10 @@
 쓰기: python3 -m koo_deep_report.brief_eval <명령> ...
   questions <런 폴더> [-o q.json]        정답 포함 질문 세트 — 원장 result.json 에서. 원장에 없는 검출기 산출(단위 · 해석 품질 판정)은
                                           브리프 run 에서 가져오고 truth_from 「brief」 로 표시한다(덮음에서 따로 센다)
+  questions <리포트 JSON> [--brief B]     캠페인 — impact · sphere report.json, federate 비교 JSON 이 원장. 수치 단위 확인은 캠페인 브리프 단위로
   prompt <q.json> [-o p.json]            정답 · 채점 규칙을 뺀 질문과 답 꼴 안내 — LLM 에 줄 것
-  oracle <q.json> <런 폴더> [-o a.json]  브리프 + 질의 도구(brief_query)만 읽는 결정적 답안 — 「브리프에 답이 있나」(LLM 없이 빈 곳 찾기)
+  oracle <q.json> <런 폴더 | 캠페인 브리프 JSON> [-o a.json]
+                                          브리프(+ 질의 도구)만 읽는 결정적 답안 — 「브리프에 답이 있나」(LLM 없이 빈 곳 찾기)
   score <q.json> <a.json>                채점 — 정답률 · 수치 정확도 · 지어낸 답 · 모른다
 답 꼴 {"format": "koo.eval_answers", "answers": {"Q01": {"value": …, "unit": …}}} — 자료에 없거나 정의되지 않으면 value null.
 """
@@ -27,9 +29,36 @@ INSTRUCTIONS = ("질문마다 JSON 으로 답한다 — {\"format\": \"koo.eval_
 VERDICTS = ("correct", "wrong", "hallucinated", "abstained", "unit_mismatch")
 
 
-def questions(folder) -> dict:
-    """런 폴더의 원장(result.json)에서 골든 질문 세트를 기계로 뽑는다 — 고르기는 결정적"""
-    folder = Path(folder)
+class _Bank:
+    """질문 묶음 — 번호는 넣는 순서(Q01 …)"""
+
+    def __init__(self):
+        self.qs: list[dict] = []
+
+    def add(self, kind_, text, value, check, unit=None, part_id=None, source="", truth_from="ledger", revision=None):
+        q = {"id": f"Q{len(self.qs) + 1:02d}", "type": kind_, "text": text, "answer": {"value": value}, "check": {"kind": check},
+             "source": source}
+        if revision is not None:
+            q["revision"] = revision        # federate 리비전 순번 — 이름표에 공백이 있어도 답안기가 찾는다
+        if unit is not None:
+            q["answer"]["unit"] = unit
+        if check == "number":
+            q["check"]["rel_tol"] = REL_TOL
+        if part_id is not None:
+            q["part_id"] = part_id
+        if truth_from != "ledger":
+            q["truth_from"] = truth_from
+        self.qs.append(q)
+
+
+def questions(target, brief=None) -> dict:
+    """원장에서 골든 질문 세트를 기계로 뽑는다 — 런 폴더면 result.json, 파일이면 캠페인 리포트 JSON(impact · sphere · federate)"""
+    t = Path(target)
+    return _run_questions(t) if t.is_dir() else _campaign_questions(t, Path(brief) if brief else None)
+
+
+def _run_questions(folder: Path) -> dict:
+    """런 폴더의 원장(result.json)에서 — 고르기는 결정적"""
     rp, bp = folder / "result.json", folder / "report.brief.json"
     led = json.loads(rp.read_text(encoding="utf-8"))
     run = {}
@@ -44,22 +73,8 @@ def questions(folder) -> dict:
     u_stress, u_len, u_time = (units.get(k) if known else None for k in ("stress", "length", "time"))
     parts = {int(k): v for k, v in (led.get("parts") or {}).items()}
     summ, meta = led.get("summary") or {}, led.get("metadata") or {}
-    qs: list[dict] = []
-
-    def add(kind_, text, value, check, unit=None, part_id=None, source="", truth_from="ledger"):
-        q = {"id": f"Q{len(qs) + 1:02d}", "type": kind_, "text": text, "answer": {"value": value}, "check": {"kind": check}, "source": source}
-        if unit is not None:
-            q["answer"]["unit"] = unit
-        if check == "number":
-            q["check"]["rel_tol"] = REL_TOL
-        if part_id is not None:
-            q["part_id"] = part_id
-        if truth_from != "ledger":
-            q["truth_from"] = truth_from
-        qs.append(q)
-
-    def num(v):
-        return float(v) if _num(v) else None
+    bank = _Bank()
+    add = bank.add
 
     sf = {p: v["safety_factor"] for p, v in parts.items() if _num(v.get("safety_factor"))}
     add("max_vm_value", "이 런에서 가장 큰 von Mises 응력 피크는 얼마인가? 단위와 함께.", num(summ.get("peak_stress_global")), "number",
@@ -115,7 +130,144 @@ def questions(folder) -> dict:
     if top:
         add("part_sf", f"{name(top[0])} 의 안전율은? 한계가 없어 안전율이 없으면 null.", num(parts[top[0]].get("safety_factor")), "number",
             None, top[0], f"result.json parts[{top[0]}].safety_factor")
-    return {"format": "koo.eval_questions", "format_version": FORMAT_VERSION, "target": target, "questions": qs}
+    return {"format": "koo.eval_questions", "format_version": FORMAT_VERSION, "target": target, "questions": bank.qs}
+
+
+def _num_or_none(v):
+    return float(v) if _num(v) else None
+
+
+num = _num_or_none
+
+
+def _detect(report: dict) -> str | None:
+    if {"revisions", "cells", "kpi"} <= set(report):
+        return "federate"
+    if "results_summary" in report:
+        return "sphere"
+    if "results" in report and "positions_by_face" in report:
+        return "impact"
+    return None
+
+
+def _campaign_questions(path: Path, brief: Path | None) -> dict:
+    """캠페인 리포트 JSON(원장)에서 — impact · sphere 는 런 전체의 최대와 그 런 · 개수, federate 는 리비전별 참피크 · Δ · 판정 가능 셀"""
+    rep = json.loads(path.read_text(encoding="utf-8"))
+    kind = _detect(rep)
+    if kind is None:
+        raise ValueError(f"캠페인 리포트 JSON 이 아니다(impact · sphere report.json, federate 비교 JSON) — {path}")
+    target = {"kind": kind, "ledger": {"file": path.name, "sha256": _sha256(path)}}
+    cu = {}
+    if brief is not None and brief.is_file():
+        b = json.loads(brief.read_text(encoding="utf-8"))
+        target["brief"] = {"file": brief.name, "sha256": _sha256(brief)}
+        cu = (b.get("campaign") or {}).get("units") or {}
+        if kind == "federate":
+            cu = {"main": (b.get("campaign") or {}).get("unit")}
+    bank = _Bank()
+    add = bank.add
+    if kind == "federate":
+        _federate_questions(rep, add, cu.get("main"))
+    else:
+        known = kind == "impact" or bool(cu.get("detected"))
+        u = {k: cu.get(k) for k in ("stress", "disp")} if known else {}
+        _runs_questions(kind, rep, add, u)
+    return {"format": "koo.eval_questions", "format_version": FORMAT_VERSION, "target": target, "questions": bank.qs}
+
+
+def _runs_questions(kind: str, rep: dict, add, u: dict) -> None:
+    """impact · sphere — 런(위치 · 낙하 방향) × 파트 값에서. impact 는 임팩터 파트를 뺀다(기기 응답이 아니다 — 리포트 HTML 과 같은 규칙)"""
+    rows = []                                   # (런 키, 이름표, 파트, 파트 값)
+    if kind == "impact":
+        imp = (rep.get("impactor") or {}).get("part_id")
+        for x in rep.get("results") or []:
+            if imp is None or x.get("part_id") != imp:
+                rows.append((x.get("pos_id"), x.get("pos_id"), x.get("part_id"), x))
+    else:
+        legacy = _sphere_legacy(rep)
+        no_eps = {int(k) for k, v in (rep.get("parts") or {}).items()
+                  if isinstance(v, dict) and (v.get("plastic") is False or (_num(v.get("strain_min")) and v["strain_min"] < 0))}
+        for r in rep.get("results_summary") or rep.get("results") or []:
+            ang = r.get("angle") or {}
+            key = r.get("run_folder") or ang.get("name")
+            for pid_s, pd in (r.get("parts") or {}).items():
+                pd = dict(pd or {})
+                if legacy or int(pid_s) in no_eps:
+                    pd["peak_strain"] = None
+                rows.append((key, ang.get("name"), int(pid_s), pd))
+    who = "임팩터 파트를 뺀 기기 파트" if kind == "impact" else "파트"
+    case = "런(위치 이름)" if kind == "impact" else "런(런 폴더 이름)"
+
+    def top(field):
+        vals = [x for x in rows if _num(x[3].get(field))]
+        return max(vals, key=lambda x: x[3][field]) if vals else None
+
+    add("c_n_cases", "결과가 있는 런은 몇 개인가?", len({x[0] for x in rows}), "int", source="리포트 런 키 수")
+    vm = top("peak_stress")
+    add("c_max_vm_value", f"{who}의 von Mises 응력 피크 가운데 가장 큰 값은? 단위와 함께.", num(vm[3]["peak_stress"]) if vm else None,
+        "number", u.get("stress"), source="리포트 런 × 파트 peak_stress 최대")
+    add("c_max_vm_case", f"그 최대 von Mises 응력이 나온 {case}은?", vm[0] if vm else None, "enum", source="그 최대의 런 키")
+    add("c_max_vm_part", "그 최대 von Mises 응력이 나온 파트 번호는?", vm[2] if vm else None, "int", source="그 최대의 파트")
+    acc = top("peak_g")
+    add("c_max_acc_case", f"{who}의 가속도 피크가 가장 큰 {case}은?", acc[0] if acc else None, "enum", source="리포트 런 × 파트 peak_g 최대의 런 키")
+    eps = top("peak_strain")
+    add("c_max_eps_value", f"{who}의 유효 소성 변형률(ε_p) 최대는? 믿을 수 있는 값이 없으면 null.", num(eps[3]["peak_strain"]) if eps else None,
+        "number", "-", source="리포트 peak_strain 최대(탄성 · 관측 음수 파트, sphere 옛 빌드는 뺀다)")
+    if kind == "impact":
+        sq = rep.get("solver_quality") or {}
+        add("c_n_no_impact", "충격이 glstat 에 안 보인 런(impact_visible false)은 몇 개인가?",
+            sum(1 for v in sq.values() if ((v or {}).get("summary") or {}).get("impact_visible") is False), "int",
+            source="report.json solver_quality[런].summary.impact_visible")
+        add("c_n_solver_fail", "해석 품질 판정이 FAIL 인 런은 몇 개인가?", sum(1 for v in sq.values() if (v or {}).get("pass_fail") == "FAIL"), "int",
+            source="report.json solver_quality[런].pass_fail")
+        imp = (rep.get("impactor") or {}).get("part_id")
+        used = rep.get("yield_stress_used")
+        ex = {e["pos_id"] for e in rep.get("yield_exceedances") or [] if imp is None or e.get("part_id") != imp}
+        add("c_n_exceed", "기기 파트가 항복 응력을 넘은 런은 몇 개인가? 항복 한계가 없어 판정하지 않았으면 null.",
+            len(ex) if used and "yield_exceedances" in rep else None, "int", source="report.json yield_exceedances(임팩터 제외) · yield_stress_used")
+        add("c_impactor_part", "임팩터 파트 번호는?", imp, "int", source="report.json impactor.part_id")
+        add("c_unit_system", "이 캠페인의 단위계는? 모르면 null.", (rep.get("sim_params") or {}).get("units") or None, "enum",
+            source="report.json sim_params.units")
+    else:
+        us = rep.get("unit_system") if isinstance(rep.get("unit_system"), dict) else {}
+        add("c_unit_system", "이 캠페인의 단위계는? 판정하지 못했으면 null.", us.get("id") if us.get("detected") else None, "enum",
+            source="report.json unit_system(detected 일 때만)")
+        cov = rep.get("sphere_coverage")
+        add("c_coverage_pct", "구면 덮음은 몇 % 인가?", float(cov) * 100.0 if _num(cov) else None, "number", "%", source="report.json sphere_coverage × 100")
+
+
+def _sphere_legacy(rep: dict) -> bool:
+    """옛 빌드 sphere 산출 — peak_plastic_strain 별칭 또는 분석기 빌드 기록(tool_builds)이 없다. 그 빌드의 ε_p 는 잘못 읽은 값"""
+    pds = [pd for r in rep.get("results_summary") or [] for pd in (r.get("parts") or {}).values() if isinstance(pd, dict)]
+    return any("peak_strain" in pd for pd in pds) and (not any("peak_plastic_strain" in pd for pd in pds) or not rep.get("tool_builds"))
+
+
+def _federate_questions(c: dict, add, unit) -> None:
+    """federate 비교 dict — 가속도 비교의 값은 리포트 HTML 처럼 G(÷ g_divisor)"""
+    revs, kpi = c.get("revisions") or [], c.get("kpi") or {}
+    base = int(c.get("baseline_idx") or 0)
+    gdiv = c.get("g_divisor") if (c.get("metric") or kpi.get("metric")) == "g" and _num(c.get("g_divisor")) else None
+    labels = [str(r.get("label") or f"리비전 {i + 1}") for i, r in enumerate(revs)]
+    add("f_n_revisions", "비교한 리비전은 몇 개인가?", len(revs), "int", source="비교 dict revisions")
+    add("f_baseline", "기준 리비전의 이름표는?", labels[base] if revs else None, "enum", source="비교 dict revisions[baseline_idx].label")
+    tp, dp = kpi.get("true_peak_per_rev") or [], kpi.get("true_peak_delta_pct") or []
+    for i, lab in enumerate(labels):
+        v = tp[i] if i < len(tp) else None
+        add("f_true_peak", f"리비전 {lab} 의 참피크(비교 지표의 원본 최대)는? 단위와 함께, 없으면 null.",
+            (v / gdiv if gdiv else float(v)) if _num(v) else None, "number", unit, source=f"비교 dict kpi.true_peak_per_rev[{i}]" + (" ÷ g_divisor" if gdiv else ""),
+            revision=i)
+    for i, lab in enumerate(labels):
+        if i != base:
+            d = dp[i] if i < len(dp) else None
+            add("f_delta_pct", f"리비전 {lab} 의 참피크는 기준 대비 몇 % 바뀌었나(나빠지면 +)? 없으면 null.", num(d), "number", "%",
+                source=f"비교 dict kpi.true_peak_delta_pct[{i}]", revision=i)
+    add("f_n_comparable", "Δ 를 판정할 수 있는 셀은 몇 개인가?", kpi.get("n_comparable"), "int", source="비교 dict kpi.n_comparable")
+    add("f_n_gated", "미판정 셀은 몇 개인가?", kpi.get("n_gated"), "int", source="비교 dict kpi.n_gated")
+    add("f_engine_error", "비교 엔진의 ERROR 경고가 있는가? true · false.", any((w or {}).get("severity") == "ERROR" for w in c.get("warnings") or []),
+        "bool", source="비교 dict warnings[].severity")
+    bt = c.get("behavior_transitions")
+    add("f_n_behavior_changed", "기준과 거동 분류가 달라진 셀은 몇 개인가? 거동 분류가 없는 비교(sphere)면 null.",
+        bt.get("n_changed_cells") if isinstance(bt, dict) and bt else None, "int", source="비교 dict behavior_transitions.n_changed_cells")
 
 
 def prompt(q: dict) -> dict:
@@ -124,8 +276,71 @@ def prompt(q: dict) -> dict:
             "questions": [{"id": x["id"], "text": x["text"]} for x in q["questions"]]}
 
 
-def oracle(q: dict, folder) -> dict:
-    """브리프 + 질의 도구만 읽는 결정적 답안 — 원장은 보지 않는다. 브리프에 없으면 null(답하지 못함)"""
+def oracle(q: dict, target) -> dict:
+    """브리프(+ 질의 도구)만 읽는 결정적 답안 — 원장은 보지 않는다. 브리프에 없으면 null(답하지 못함)"""
+    t = Path(target)
+    return _run_oracle(q, t) if t.is_dir() else _campaign_oracle(q, t)
+
+
+def _campaign_oracle(q: dict, path: Path) -> dict:
+    b = json.loads(path.read_text(encoding="utf-8"))
+    if b.get("format") != "koo.campaign_brief":
+        raise ValueError(f"캠페인 브리프(koo.campaign_brief)가 아니다 — {b.get('format')!r}")
+    c, key = b.get("campaign") or {}, b.get("key") or {}
+    quality = {x["code"]: x for x in b.get("quality") or []}
+    per = key.get("per_revision") or []
+    answers = {}
+    for x in q["questions"]:
+        t, val, unit = x["type"], None, None
+        cell = lambda name: key.get(name) or {}  # noqa: E731
+        if t == "c_n_cases":
+            val = c.get("n_cases_with_results")
+        elif t == "c_max_vm_value":
+            val, unit = cell("von_mises").get("value"), cell("von_mises").get("unit")
+        elif t == "c_max_vm_case":
+            val = cell("von_mises").get("case_key")
+        elif t == "c_max_vm_part":
+            val = cell("von_mises").get("part_id")
+        elif t == "c_max_acc_case":
+            val = cell("acceleration").get("case_key")
+        elif t == "c_max_eps_value":
+            val, unit = cell("plastic_strain").get("value"), cell("plastic_strain").get("unit")
+        elif t == "c_n_no_impact":
+            val = (quality.get("Q-NO-IMPACT") or {}).get("n_cases", 0)
+        elif t == "c_n_solver_fail":
+            val = (quality.get("Q-SOLVER") or {}).get("n_fail", 0)
+        elif t == "c_n_exceed":
+            val = (b.get("exceed") or {}).get("n_cases")
+        elif t == "c_impactor_part":
+            val = (c.get("impactor") or {}).get("part_id")
+        elif t == "c_unit_system":
+            u = c.get("units") or {}
+            val = u.get("system") if (u.get("detected", True) and u.get("system")) else None
+        elif t == "c_coverage_pct":
+            val, unit = c.get("sphere_coverage"), "%"
+        elif t == "f_n_revisions":
+            val = c.get("n_revisions")
+        elif t == "f_baseline":
+            val = c.get("baseline")
+        elif t in ("f_true_peak", "f_delta_pct"):
+            i = x.get("revision")
+            p = per[i] if isinstance(i, int) and 0 <= i < len(per) else None
+            tp = (p or {}).get("true_peak") or {}
+            val, unit = (tp.get("value"), c.get("unit")) if t == "f_true_peak" else (tp.get("delta_pct"), "%")
+        elif t == "f_n_comparable":
+            val = (c.get("grid") or {}).get("n_comparable")
+        elif t == "f_n_gated":
+            val = (c.get("grid") or {}).get("n_gated")
+        elif t == "f_engine_error":
+            val = any(y.get("severity") == "ERROR" for y in b.get("quality") or [])
+        elif t == "f_n_behavior_changed":
+            val = (b.get("behavior") or {}).get("n_changed_cells")
+        answers[x["id"]] = {"value": val, **({"unit": unit} if unit else {})}
+    return {"format": "koo.eval_answers", "format_version": FORMAT_VERSION, "producer": "koo_deep_report.brief_eval.oracle",
+            "answers": answers}
+
+
+def _run_oracle(q: dict, folder: Path) -> dict:
     b, _ = _brief(folder)
     run, key = b.get("run") or {}, b.get("key") or {}
     u_time = (run.get("units") or {}).get("time") if (run.get("units") or {}).get("detected") else None
@@ -249,22 +464,24 @@ def score(q: dict, a: dict) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m koo_deep_report.brief_eval", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    for name, args in (("questions", ("folder",)), ("prompt", ("questions_json",)), ("oracle", ("questions_json", "folder")),
+    for name, args in (("questions", ("target",)), ("prompt", ("questions_json",)), ("oracle", ("questions_json", "target")),
                        ("score", ("questions_json", "answers_json"))):
         sp = sub.add_parser(name)
         for a_ in args:
             sp.add_argument(a_)
         if name != "score":
             sp.add_argument("-o", "--output")
+        if name == "questions":
+            sp.add_argument("--brief", help="캠페인 브리프 JSON — 수치 단위 확인 · 출처")
     a = ap.parse_args(argv)
     load = lambda p: json.loads(Path(p).read_text(encoding="utf-8"))  # noqa: E731
     try:
         if a.command == "questions":
-            out = questions(a.folder)
+            out = questions(a.target, brief=a.brief)
         elif a.command == "prompt":
             out = prompt(load(a.questions_json))
         elif a.command == "oracle":
-            out = oracle(load(a.questions_json), a.folder)
+            out = oracle(load(a.questions_json), a.target)
         else:
             out = score(load(a.questions_json), load(a.answers_json))
     except (OSError, ValueError, KeyError, QueryError) as e:
