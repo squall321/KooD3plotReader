@@ -210,6 +210,8 @@
   - 「다른 파일에 담긴 같은 해석」(a9 지적 12-12) — 6deg_radioss 는 런 산출(analysis_results 1,144런 · 파트 CSV)까지 하드 링크고 Radioss 산출은 0개다.
     그 폴더로 리포트를 새로 만들면 바이트가 달라 99d7371 을 빠져나간다. 쌍마다 셀 값이 지표 전부 같으면 identical_values(WARN, b81b3a0).
     a9 는 런 폴더 집합을 제안했지만 값으로 봤다 — impact 페이로드엔 런 폴더 이름이 없고, 후처리만 다른 같은 캠페인 비교(정당한 쓰임)를 이름만으로 걸면 거짓 경보다.
+    **경계선(a9 정리)** — identical_values 는 「같은 숫자」 를 잡을 뿐 「솔버 꼬리표가 틀렸다」 는 못 잡는다. 「LS-DYNA vs Radioss」 는 부르는 쪽이 준 이름이고
+    report.json · 페이로드에 솔버 필드가 없다 — 값으로는 원리상 닿지 않는다. 닫으려면 생산자가 솔버를 적어야 한다. 솔버 비교가 실제로 생기는 날 꼴을 정한다(a9 가 먼저 알린다).
 - **남은 것** — sphere parts[pid].plastic · strain_min(a9 사용자 승인 대기)이 실리면 federate sphere 어댑터도 그 파트 ε_p 를 비울지. 지금 sphere 가 탄성 파트 peak_strain 을
   None 으로 쓰게 되면 federate 는 따로 할 일이 없다 — a9 의 최종 꼴을 보고 정한다.
 - **시험 돌리기** — federate 브리프 시험은 federate 패키지에 있다(엔진이 비교 dict 의 정본이라). `cd python/koo_federate_report && PYTHONPATH=../koo_deep_report python3 -m pytest tests`.
