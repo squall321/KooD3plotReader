@@ -377,6 +377,8 @@ def _events(cycles: list[dict[str, float]], summary: dict) -> dict:
     운동 에너지가 가장 작아진 시각과 그때 남은 비율(낙하 · 충격의 최대 변형 — 반발이 시작되는 때).
 
     게이트가 뜻이 없으면 내지 않는다 — 정지에서 시작한 런(te_significant 아님)은 표류 시각, 충격이 안 보인 런(impact_visible 아님)은 KE 최저.
+    KE 최저는 움직이던 몸이 멈추는 순간이라 처음 KE 가 있고(> 0) 최저가 시작 뒤여야 한다 — 정지에서 시작한 런(압입 · 성형, KE0 = 0)이나
+    KE 가 처음보다 줄지 않는 런(하중이 가속)은 최저가 시작 시각이다(실측 12-12: airbag 압입 덱 「KE 최저 t = 0」).
     """
     out = {"te_drift_warn_t": None, "te_drift_fail_t": None, "ke_min_t": None, "ke_min_ratio": None}
     te0 = summary.get("te_initial")
@@ -391,14 +393,15 @@ def _events(cycles: list[dict[str, float]], summary: dict) -> dict:
             if drift >= TE_DRIFT_FAIL:
                 out["te_drift_fail_t"] = t
                 break
-    if summary.get("impact_visible"):
+    ke0 = summary.get("ke_initial")
+    if summary.get("impact_visible") and ke0 and math.isfinite(ke0) and ke0 > 0:
         kes = [(c["t"], c["ke"]) for c in cycles
                if c.get("t") is not None and c.get("ke") is not None and math.isfinite(c["ke"])]
         if kes:
             t, ke = min(kes, key=lambda x: x[1])
-            ke0 = summary.get("ke_initial")
-            out["ke_min_t"] = t
-            out["ke_min_ratio"] = ke / ke0 if ke0 and math.isfinite(ke0) and ke0 > 0 else None
+            if t > kes[0][0]:
+                out["ke_min_t"] = t
+                out["ke_min_ratio"] = ke / ke0
     return out
 
 

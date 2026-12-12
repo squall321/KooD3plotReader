@@ -198,6 +198,19 @@ def test_events_skip_when_gate_does_not_apply() -> None:
     assert "events" not in audit_cycles(rest)              # 판정 dict 는 그대로 — impact report.json · payload 가 런마다 싣는다
 
 
+def test_ke_minimum_needs_moving_start_and_a_drop() -> None:
+    """운동 에너지 최저는 「움직이던 몸이 멈췄다가 튀는」 순간이다 — 최저가 시작 시각이면 그 사건이 아니다.
+
+    실측(12-12, v60 꾸러미): airbag 압입 덱은 정지에서 시작해(KE0 = 0) 최저가 t = 0 이었고, 브리프에 「운동 에너지 최저 t = 0」
+    (최대 변형 · 반발 시작이 t = 0)이 실렸다. 정지 시작(KE0 = 0)이나 KE 가 처음보다 줄지 않는 런(하중이 가속)은 내지 않는다.
+    """
+    rest = [_cycle(0.0, 0.0, 0.0, 0.0, 0.0, 0.0), _cycle(1.0e-3, 5.0, 1.0, 0.0, 0.0, 6.0), _cycle(2.0e-3, 2.0, 4.0, 0.0, 0.0, 6.0)]
+    ev = cycles_events(rest)
+    assert ev["ke_min_t"] is None and ev["ke_min_ratio"] is None
+    grow = [_cycle(0.0, 1.0, 0.0, 0.0, 0.0, 1.0), _cycle(1.0e-3, 5.0, 1.0, 0.0, 0.0, 6.0), _cycle(2.0e-3, 9.0, 2.0, 0.0, 0.0, 11.0)]
+    assert audit_cycles(grow)["summary"]["impact_visible"] is True and cycles_events(grow)["ke_min_t"] is None
+
+
 def test_glstat_events_reads_the_same_as_cycles(tmp_path: Path) -> None:
     """ASCII glstat 길과 주기 목록 길이 같은 사건을 낸다."""
     ke0 = 1.0e5

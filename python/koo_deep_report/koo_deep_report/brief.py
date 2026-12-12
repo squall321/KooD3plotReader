@@ -53,7 +53,8 @@ EVENT_DEFINITIONS = {
     "erosion_start": "침식 시작 — 솔리드가 처음 지워진 상태의 시각(분석기 metadata.erosion)",
     "energy_drift_warn": "총에너지 표류가 해석 품질 WARN 문턱(2 %)을 처음 넘은 시각 — glstat(impact solver_quality 와 같은 문턱)",
     "energy_drift_fail": "총에너지 표류가 해석 품질 FAIL 문턱(5 %)을 처음 넘은 시각 — 그 뒤 수치는 잠정치",
-    "ke_minimum": "운동 에너지가 가장 작아진 시각 — 낙하 · 충격의 최대 변형(반발이 시작되는 때). value 는 그때 남은 운동 에너지 비율(초기 대비)",
+    "ke_minimum": "운동 에너지가 가장 작아진 시각 — 낙하 · 충격의 최대 변형(반발이 시작되는 때). value 는 그때 남은 운동 에너지 비율(초기 대비). "
+                  "움직이며 시작해 KE 가 줄어든 런에만 있다(정지에서 시작한 압입 · 성형이나 하중이 가속하는 런은 없다)",
 }
 SERIES_DEFINITION = (f"솎은 시계열 — 응력 상위 {SERIES_PARTS}개 파트의 σ_vm 최대(상태마다 파트 요소의 최대)를 "
                      f"{SERIES_POINTS // 2}구간마다 최대 · 최소를 남겨(처음 · 끝 포함) 줄였다. 피크는 남는다. 원 점 수는 n_source")
