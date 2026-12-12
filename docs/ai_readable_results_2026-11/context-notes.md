@@ -226,3 +226,5 @@
 - **하네스 — 내 측정 방식이 틀린 것 둘**(기억 「하네스가 제품을 고발한다」)
   - erode7 은 binout 에도 glstat 이 없다(ncforc 뿐 — 11-30 에 적어 둔 사실). 비교기가 binout glstat 이 있다고 가정해 멈췄다 → 어디에도 없으면 「사건 없음」 을 기대.
   - 브리프 run.analyzer_commit 은 판 각인이다(SIF 7732fc5 · 로컬 설치본 v2.4.0-631-ge78ec33-dirty) — 비교에서 뺀다. 차이는 그 칸 하나뿐이었다.
+- **결과** — 로컬 예행(eeab199) 어긋남 0 · 62곳. 실데이터에서 고친 것이 다 보인다 — Test_006 metric e 참피크 123.33 → 없음(legacy_strain), 하드 링크 쌍
+  duplicate_input ERROR, impact 두 판 identical_values WARN(페이로드 결과 625줄이 같다 — 독립), federate 브리프 md 5.7~6.4 KB, impact · sphere 산출은 v59 그대로.
