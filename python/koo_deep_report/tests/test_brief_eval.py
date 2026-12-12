@@ -239,3 +239,75 @@ def test_unjudged_verdict_is_null_not_unknown():
                        {"id": "Q02", "type": "solver_verdict", "answer": {"value": "FAIL"}, "check": {"kind": "enum"}}]}
     s = brief_eval.score(q, {"answers": {"Q01": {"value": "UNKNOWN"}, "Q02": {"value": "모름"}}})
     assert [x["verdict"] for x in s["per_question"]] == ["correct", "abstained"]
+
+
+# ---- 사내 LLM(OpenAI 호환 /v1/chat/completions) 실행기 — 가짜 서버로 ----
+def _fake_llm(reply_text, status=200):
+    """한 번 받은 요청을 기억하고 정해 둔 답을 돌려주는 OpenAI 호환 가짜 서버 — (주소, 받은 요청 목록, 닫기)"""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append({"path": self.path, "auth": self.headers.get("Authorization"), "body": body})
+            out = json.dumps({"choices": [{"message": {"role": "assistant", "content": reply_text}}],
+                              "usage": {"prompt_tokens": 100, "completion_tokens": 20}}).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_port}/v1", seen, srv.shutdown
+
+
+def test_ask_sends_brief_and_questions_and_parses_json(tmp_path, monkeypatch):
+    from koo_deep_report.brief import render_md
+    out = _folder(tmp_path)
+    md = render_md(json.loads((out / "report.brief.json").read_text(encoding="utf-8")))
+    (out / "report.brief.md").write_text(md, encoding="utf-8")
+    q = brief_eval.questions(out)
+    ids = [x["id"] for x in q["questions"]]
+    reply = "```json\n" + json.dumps({"answers": {ids[0]: {"value": 400.0, "unit": "MPa"}, ids[2]: {"value": None}}}) + "\n```"
+    url, seen, stop = _fake_llm(reply)
+    monkeypatch.setenv("KOO_TEST_LLM_TOKEN", "secret-token")
+    try:
+        a = brief_eval.ask(q, out / "report.brief.md", base_url=url, model="in-house-7b", api_key_env="KOO_TEST_LLM_TOKEN")
+    finally:
+        stop()
+    req = seen[0]
+    assert req["path"] == "/v1/chat/completions" and req["auth"] == "Bearer secret-token"
+    assert req["body"]["model"] == "in-house-7b" and req["body"]["temperature"] == 0
+    text = json.dumps(req["body"]["messages"], ensure_ascii=False)
+    assert md.splitlines()[0] in text and all(i in text for i in ids) and "null" in text
+    assert '"answer"' not in text and "rel_tol" not in text                     # 질문의 정답 칸 · 채점 규칙은 보내지 않는다(브리프만 근거)
+    assert a["format"] == "koo.eval_answers" and a["answers"][ids[0]] == {"value": 400.0, "unit": "MPa"}
+    assert a["llm"]["model"] == "in-house-7b" and "secret-token" not in json.dumps(a)                        # 토큰은 남기지 않는다
+    s = brief_eval.score(q, a)
+    assert s["correct"] >= 1 and s["abstained"] >= 1                                                         # 답하지 않은 문항은 모른다
+
+
+def test_ask_reports_server_failure(tmp_path):
+    out = _folder(tmp_path)
+    (out / "report.brief.md").write_text("# 브리프\n", encoding="utf-8")
+    q = brief_eval.questions(out)
+    url, _, stop = _fake_llm("not json", status=500)
+    try:
+        import pytest
+        with pytest.raises(brief_eval.LlmError):
+            brief_eval.ask(q, out / "report.brief.md", base_url=url, model="m")
+    finally:
+        stop()
+    url, _, stop = _fake_llm("JSON 이 아닌 답")
+    try:
+        a = brief_eval.ask(q, out / "report.brief.md", base_url=url, model="m")
+    finally:
+        stop()
+    assert a["answers"] == {} and "JSON" in a["llm"]["parse_error"]                                          # 못 읽은 답은 전부 모른다로 채점된다

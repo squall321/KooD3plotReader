@@ -10,13 +10,20 @@
                                           브리프(+ 질의 도구)만 읽는 결정적 답안 — 「브리프에 답이 있나」(LLM 없이 빈 곳 찾기)
   score <q.json> <a.json>                채점 — 정답률 · 수치 정확도 · 지어낸 답 · 모른다
   mdcheck <q.json> <브리프 md>           md(LLM 이 흔히 읽는 것, 8 KB — 표 행을 줄인다)에 정답 값이 실려 있나 — 답안기가 아니라 정답을 아는 덮음 검사
+  ask <q.json> <브리프 md|json> --base-url URL --model M [--api-key-env VAR] [-o a.json]
+                                          사내 LLM(OpenAI 호환 /chat/completions)에 브리프와 질문(정답 없이)을 보내 답을 받는다 — 그 답을 score 로.
+                                          토큰은 그 환경 변수에서만 읽고 산출에 남기지 않는다
 답 꼴 {"format": "koo.eval_answers", "answers": {"Q01": {"value": …, "unit": …}}} — 자료에 없거나 정의되지 않으면 value null.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from .brief import _fmt, _num, _sha256
@@ -485,11 +492,74 @@ def mdcheck(q: dict, md: str) -> dict:
             "present": sum(r["present"] for r in rows), "rate": sum(r["present"] for r in rows) / n if n else None, "rows": rows}
 
 
+class LlmError(Exception):
+    pass
+
+
+SYSTEM = "너는 CAE 해석 결과 브리프만 근거로 질문에 답한다. 브리프에 없는 값은 지어내지 말고 null 로 둔다. " + INSTRUCTIONS
+
+
+def _parse_answers(text: str, ids: set) -> tuple[dict, str]:
+    """LLM 답에서 JSON 을 꺼내 채점기 꼴로 — 코드 울타리(```)를 걷고 처음 { 부터 마지막 } 까지. 못 읽으면 빈 답과 사유"""
+    a, b = text.find("{"), text.rfind("}")
+    try:
+        obj = json.loads(text[a:b + 1]) if a >= 0 and b > a else None
+    except ValueError as e:
+        return {}, f"답이 JSON 이 아니다 — {e}"
+    if not isinstance(obj, dict):
+        return {}, "답에서 JSON 객체를 찾지 못했다"
+    obj = obj.get("answers", obj) if isinstance(obj.get("answers", obj), dict) else obj
+    out = {}
+    for k in sorted(ids):
+        if k in obj:
+            v = obj[k]
+            out[k] = ({"value": v.get("value"), **({"unit": v["unit"]} if v.get("unit") is not None else {})}
+                      if isinstance(v, dict) else {"value": v})
+    return out, ""
+
+
+def ask(q: dict, brief_path, base_url: str, model: str, api_key_env: str | None = None, timeout: float = 300.0,
+        json_mode: bool = False) -> dict:
+    """사내 LLM(OpenAI 호환 /chat/completions)에 브리프와 질문을 보내 답을 받는다 — 질문의 정답 · 채점 규칙은 보내지 않는다.
+    토큰은 api_key_env 환경 변수에서만 읽고 산출에 남기지 않는다. 받은 글은 그대로 llm.raw 에(감사용)."""
+    p = prompt(q)
+    brief_path = Path(brief_path)
+    user = ("## 브리프\n" + brief_path.read_text(encoding="utf-8") + "\n\n## 질문\n"
+            + "\n".join(f"- {x['id']}: {x['text']}" for x in p["questions"]) + "\n\n" + p["instructions"])
+    body = {"model": model, "temperature": 0, "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+    headers = {"Content-Type": "application/json"}
+    if api_key_env:
+        token = os.environ.get(api_key_env)
+        if not token:
+            raise LlmError(f"환경 변수 {api_key_env} 가 비어 있다")
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                                 headers=headers, method="POST")
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            resp = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise LlmError(f"HTTP {e.code} — {e.read()[:300].decode('utf-8', 'replace')}") from e
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        raise LlmError(f"{type(e).__name__}: {e}") from e
+    text = ((((resp.get("choices") or [{}])[0]).get("message") or {}).get("content")) or ""
+    answers, err = _parse_answers(text, {x["id"] for x in q["questions"]})
+    return {"format": "koo.eval_answers", "format_version": FORMAT_VERSION, "producer": "koo_deep_report.brief_eval.ask",
+            "answers": answers,
+            "llm": {"base_url": base_url, "model": model, "brief": {"file": brief_path.name, "sha256": _sha256(brief_path)},
+                    "mode": "md" if brief_path.suffix == ".md" else "json", "seconds": round(time.time() - t0, 2),
+                    "usage": resp.get("usage"), "raw": text, **({"parse_error": err} if err else {})}}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m koo_deep_report.brief_eval", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
     for name, args in (("questions", ("target",)), ("prompt", ("questions_json",)), ("oracle", ("questions_json", "target")),
-                       ("score", ("questions_json", "answers_json")), ("mdcheck", ("questions_json", "md"))):
+                       ("score", ("questions_json", "answers_json")), ("mdcheck", ("questions_json", "md")),
+                       ("ask", ("questions_json", "brief"))):
         sp = sub.add_parser(name)
         for a_ in args:
             sp.add_argument(a_)
@@ -497,6 +567,12 @@ def main(argv=None) -> int:
             sp.add_argument("-o", "--output")
         if name == "questions":
             sp.add_argument("--brief", help="캠페인 브리프 JSON — 수치 단위 확인 · 출처")
+        if name == "ask":
+            sp.add_argument("--base-url", required=True, help="OpenAI 호환 끝점(…/v1)")
+            sp.add_argument("--model", required=True)
+            sp.add_argument("--api-key-env", help="토큰을 담은 환경 변수 이름(없으면 인증 없이)")
+            sp.add_argument("--timeout", type=float, default=300.0)
+            sp.add_argument("--json-mode", action="store_true", help="response_format json_object 를 요청(서버가 지원할 때)")
     a = ap.parse_args(argv)
     load = lambda p: json.loads(Path(p).read_text(encoding="utf-8"))  # noqa: E731
     try:
@@ -508,9 +584,12 @@ def main(argv=None) -> int:
             out = oracle(load(a.questions_json), a.target)
         elif a.command == "mdcheck":
             out = mdcheck(load(a.questions_json), Path(a.md).read_text(encoding="utf-8"))
+        elif a.command == "ask":
+            out = ask(load(a.questions_json), a.brief, base_url=a.base_url, model=a.model, api_key_env=a.api_key_env,
+                      timeout=a.timeout, json_mode=a.json_mode)
         else:
             out = score(load(a.questions_json), load(a.answers_json))
-    except (OSError, ValueError, KeyError, QueryError) as e:
+    except (OSError, ValueError, KeyError, QueryError, LlmError) as e:
         print(json.dumps({"command": a.command, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
         return 2
     text = json.dumps(out, ensure_ascii=False, indent=1, allow_nan=False)
