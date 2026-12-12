@@ -69,11 +69,13 @@
 - [x] smarttwinmcp-c8 답 — 그쪽이 올림(KooSlurm b9afc047 — result_brief · result_query · result_compare)
 
 ## P6. 평가(사용자 결정 12-12 — 질문 세트 · 채점기 먼저, LLM 은 갈아 끼우는 자리로 두고 고르는 것은 다음)
-- [ ] 설계 — 질문 종류 · 정답을 원장에서 뽑는 규칙 · 답 꼴(JSON) · 채점 규칙(수치 허용 오차 · 없는 값 · 지어낸 답)
-- [ ] 질문 생성기 — 런(deep result.json · analysis_result.json) · 캠페인(report.json · 비교 dict)에서 기계로, 시험 먼저
-- [ ] 채점기 — 답 JSON 을 정답과 맞대 정답률 · 수치 정확도 · 지어낸 답(정답이 없음인데 숫자) 비율
-- [ ] 브리프 덮음 — 브리프만 읽는 결정적 답안기로 채점해 「브리프에 답이 있나」 를 잰다(LLM 없이 브리프의 빈 곳 찾기)
-- [ ] 실폴더 — v60 꾸러미 산출(deep 셋 · impact · sphere · federate)로 돌려 덮음 표
+- [x] 설계 — 질문 종류 · 정답을 원장에서 뽑는 규칙 · 답 꼴(JSON) · 채점 규칙(수치 허용 오차 · 없는 값 · 지어낸 답)(08c5fb6)
+- [x] 질문 생성기 — 런 result.json(4b52e4c) · 캠페인 impact · sphere report.json · federate 비교 JSON(ea2dc3a), 결정적 · 시험 먼저
+- [x] 채점기 — 판정 다섯(correct · wrong · hallucinated · abstained · unit_mismatch), 정답률 · 수치 정확도 · 지어낸 답 · 모른다 비율
+- [x] 브리프 덮음 — 브리프(+ 질의 도구)만 읽는 결정적 답안기 · md 덮음 검사(4b2e487)
+- [x] 실폴더 — v60 헤드 산출: JSON 덮음 deep 셋 · impact 둘 · sphere · federate 셋 모두 100 %, md 덮음 airbag 19/20(60파트 중 md 표 밖 파트 하나) 밖 100 %.
+      실폴더에서 고친 것 — federate 이름표 공백(답안기), 판정 못 한 해석 품질의 정답(질문 문장과 md 와 엇갈림)
+- [ ] 다음 꾸러미(v61)에 P6 절 — 판마다 질문 세트 · 답안기 덮음 · md 덮음(판정 꾸러미처럼 회귀)
 - [ ] LLM 고르기 — 사용자 결정(Claude API · 사내 모델)
 
 ## P7. 연동(사용자 결정 12-12 — 계약 밖 사이드카)
