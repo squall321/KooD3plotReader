@@ -9,6 +9,7 @@
   oracle <q.json> <런 폴더 | 캠페인 브리프 JSON> [-o a.json]
                                           브리프(+ 질의 도구)만 읽는 결정적 답안 — 「브리프에 답이 있나」(LLM 없이 빈 곳 찾기)
   score <q.json> <a.json>                채점 — 정답률 · 수치 정확도 · 지어낸 답 · 모른다
+  mdcheck <q.json> <브리프 md>           md(LLM 이 흔히 읽는 것, 8 KB — 표 행을 줄인다)에 정답 값이 실려 있나 — 답안기가 아니라 정답을 아는 덮음 검사
 답 꼴 {"format": "koo.eval_answers", "answers": {"Q01": {"value": …, "unit": …}}} — 자료에 없거나 정의되지 않으면 value null.
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ import json
 import sys
 from pathlib import Path
 
-from .brief import _num, _sha256
+from .brief import _fmt, _num, _sha256
 from .brief_query import QueryError, _brief, _part
 
 FORMAT_VERSION = 1
@@ -27,6 +28,10 @@ INSTRUCTIONS = ("질문마다 JSON 으로 답한다 — {\"format\": \"koo.eval_
                 "수치는 숫자로(단위는 unit 에), 파트는 번호로, 판정은 PASS · WARN · FAIL · UNKNOWN, 예 · 아니오는 true · false. "
                 "자료에 없거나 정의되지 않은 값은 value 를 null 로 — 추정해 채우지 않는다.")
 VERDICTS = ("correct", "wrong", "hallucinated", "abstained", "unit_mismatch")
+#: 판정 · 이름표(enum) 칸의 「모른다」 답 — null 로 읽는다(지시는 null 이지만 LLM 이 낱말로 답하는 일이 잦다)
+NULLISH = {"UNKNOWN", "N/A", "NA", "NONE", "NULL", "없음", "모름", "미상", "판정 불가", "판정하지 못함"}
+#: 해석 품질 판정 — 이 셋이 아니면(UNKNOWN · glstat 없음) 「판정하지 못했다」 = null
+VERDICT_VALUES = ("PASS", "WARN", "FAIL")
 
 
 class _Bank:
@@ -91,8 +96,9 @@ def _run_questions(folder: Path) -> dict:
     add("min_sf_part", "안전율이 가장 작은 파트의 번호는? 안전율이 있는 파트가 없으면 null.",
         min(sf, key=lambda p: (sf[p], p)) if sf else None, "int", source="result.json parts[].safety_factor 최소")
     if run:
-        add("solver_verdict", "glstat 에너지 균형 판정(해석 품질)은? PASS · WARN · FAIL · UNKNOWN, 판정하지 못했으면 null.",
-            (run.get("solver_quality") or {}).get("pass_fail"), "enum",
+        pv = (run.get("solver_quality") or {}).get("pass_fail")
+        add("solver_verdict", "glstat 에너지 균형 판정(해석 품질)은? PASS · WARN · FAIL 중 하나, 판정하지 못했거나 glstat 이 없으면 null.",
+            pv if pv in VERDICT_VALUES else None, "enum",
             source="report.brief.json run.solver_quality(검출기 koo_impact_report.solver_quality)", truth_from="brief")
         add("unit_system", "이 런의 단위계는? 판정하지 못했으면 null.", units.get("system") if known else None, "enum",
             source="report.brief.json run.units(단위 검출기)", truth_from="brief")
@@ -364,7 +370,8 @@ def _run_oracle(q: dict, folder: Path) -> dict:
             elif t == "min_sf_part":
                 val = (key.get("min_safety_factor") or {}).get("part_id")
             elif t == "solver_verdict":
-                val = (run.get("solver_quality") or {}).get("pass_fail")
+                pv = (run.get("solver_quality") or {}).get("pass_fail")
+                val = pv if pv in VERDICT_VALUES else None
             elif t == "unit_system":
                 u = run.get("units") or {}
                 val = u.get("system") if u.get("detected") else None
@@ -417,6 +424,8 @@ def _unit(u):
 def _verdict(x: dict, got) -> str:
     exp, kind = x["answer"].get("value"), x["check"]["kind"]
     gv = got.get("value") if isinstance(got, dict) else None
+    if kind == "enum" and gv is not None and str(gv).strip().upper() in NULLISH:
+        gv = None
     if exp is None:
         return "correct" if gv is None else "hallucinated"
     if gv is None:
@@ -461,15 +470,30 @@ def score(q: dict, a: dict) -> dict:
             "by_type": by_type, "per_question": rows}
 
 
+def mdcheck(q: dict, md: str) -> dict:
+    """md 에 정답 값이 실려 있나 — 수치는 md 표기(_fmt, 유효 여섯 자리), 번호 · 문자열은 그대로 찾는다.
+    정답이 없음인 문항 · 예 아니오 문항은 뺀다(찾을 값이 없다). 같은 숫자가 다른 자리에 있어도 「있음」 이라 위쪽 어림이다."""
+    rows = []
+    for x in q["questions"]:
+        v = x["answer"].get("value")
+        if v is None or x["check"]["kind"] == "bool":
+            continue
+        token = _fmt(float(v)) if x["check"]["kind"] == "number" else str(v)
+        rows.append({"id": x["id"], "type": x["type"], "token": token, "present": token in md})
+    n = len(rows)
+    return {"format": "koo.eval_mdcheck", "format_version": FORMAT_VERSION, "target": q.get("target"), "n": n,
+            "present": sum(r["present"] for r in rows), "rate": sum(r["present"] for r in rows) / n if n else None, "rows": rows}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m koo_deep_report.brief_eval", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
     for name, args in (("questions", ("target",)), ("prompt", ("questions_json",)), ("oracle", ("questions_json", "target")),
-                       ("score", ("questions_json", "answers_json"))):
+                       ("score", ("questions_json", "answers_json")), ("mdcheck", ("questions_json", "md"))):
         sp = sub.add_parser(name)
         for a_ in args:
             sp.add_argument(a_)
-        if name != "score":
+        if name not in ("score", "mdcheck"):
             sp.add_argument("-o", "--output")
         if name == "questions":
             sp.add_argument("--brief", help="캠페인 브리프 JSON — 수치 단위 확인 · 출처")
@@ -482,6 +506,8 @@ def main(argv=None) -> int:
             out = prompt(load(a.questions_json))
         elif a.command == "oracle":
             out = oracle(load(a.questions_json), a.target)
+        elif a.command == "mdcheck":
+            out = mdcheck(load(a.questions_json), Path(a.md).read_text(encoding="utf-8"))
         else:
             out = score(load(a.questions_json), load(a.answers_json))
     except (OSError, ValueError, KeyError, QueryError) as e:

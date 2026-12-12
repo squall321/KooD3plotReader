@@ -216,3 +216,26 @@ def test_federate_campaign_questions_and_oracle(tmp_path):
     assert by["f_delta_pct"][0]["answer"]["value"] == -20.0 and by["f_engine_error"][0]["answer"]["value"] is True
     s = brief_eval.score(q, brief_eval.oracle(q, bp))
     assert s["accuracy"] == 1.0, [x for x in s["per_question"] if x["verdict"] != "correct"]
+
+
+def test_mdcheck_finds_answers_in_markdown(tmp_path):
+    """LLM 이 흔히 읽는 것은 md 다(8 KB — 표 행을 줄인다). md 에 정답 값이 실려 있는지 — 수치는 md 표기(유효 여섯 자리)로 찾는다.
+    정답이 없음인 문항 · 예 아니오 문항은 뺀다(찾을 값이 없다)."""
+    from koo_deep_report.brief import render_md
+    out = _folder(tmp_path)
+    b = json.loads((out / "report.brief.json").read_text(encoding="utf-8"))
+    (out / "report.brief.md").write_text(render_md(b), encoding="utf-8")
+    q = brief_eval.questions(out)
+    m = brief_eval.mdcheck(q, (out / "report.brief.md").read_text(encoding="utf-8"))
+    assert m["n"] == sum(1 for x in q["questions"] if x["answer"]["value"] is not None and x["check"]["kind"] != "bool")
+    assert m["present"] == m["n"], [r for r in m["rows"] if not r["present"]]
+    assert brief_eval.mdcheck(q, "# 빈 md\n")["present"] == 0
+
+
+def test_unjudged_verdict_is_null_not_unknown():
+    """해석 품질을 판정하지 못한 런(UNKNOWN)의 정답은 null — md 는 「판정하지 못했다」 로 적고 질문도 「판정하지 못했으면 null」 이다.
+    실폴더(airbag, 12-12)에서 정답 UNKNOWN 과 질문 문장이 엇갈렸다. 판정 칸의 UNKNOWN · 모름 같은 답은 null 로 읽는다."""
+    q = {"questions": [{"id": "Q01", "type": "solver_verdict", "answer": {"value": None}, "check": {"kind": "enum"}},
+                       {"id": "Q02", "type": "solver_verdict", "answer": {"value": "FAIL"}, "check": {"kind": "enum"}}]}
+    s = brief_eval.score(q, {"answers": {"Q01": {"value": "UNKNOWN"}, "Q02": {"value": "모름"}}})
+    assert [x["verdict"] for x in s["per_question"]] == ["correct", "abstained"]
