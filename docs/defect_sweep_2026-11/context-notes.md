@@ -1210,3 +1210,13 @@ C++ 렌더 켠 36 · 끈 9 통과. 뷰어는 `.work/gui_build` 에서 빌드만 
   양쪽 다 NaN 인 JSON 값만 헛「다름」 이 나던 것을 고쳤다(`close` · `cmp_json`).
 - **추가 절** — 범례 밀림(dc0ee05)은 꾸러미 덱에 rcforc 가 없어 본 절이 못 본다. `check_v57_extra.sh`(binout 만 읽음, SIF 안 python)로 충격 덱 두 런의 이름 · 힘 · 키워드와
   에너지 판정 26개(충격 25 + shield_can)를 판마다 남기고 `cmp_v57_extra.py` 가 키워드 카드(.k 독립 파싱)와 맞댄다. v56 SIF 에서 172 · 173 이름이 틀리게 나오는 것도 확인했다.
+
+## 2026-12-12 impact 충격체 궤적과 d3plot 삭제(pykoocae-53 넘김) — 고치지 않음, 까닭
+
+- 넘긴 말 — KCR d3plot 삭제 관문 · keeper 뒤의 런에서 `loader.load_impactor_trajectory` 가 궤적을 잃는다.
+- 판단 — 그 함수는 옛 면별 폴더 꼴(F1~F6/Run_*/analysis_result.json, `load_impact_report`) 경로다. 지금 pyKooCAE 가 내는 flat DOE 꼴
+  (`load_partial_impact_doe_report`)은 충격체 궤적을 deep_report 산출의 파트 운동(motion/part_<충격체>_motion.csv)에서 짓고, d3plot 이 없으면
+  그 산출을 다시 쓰며 load_issues 에 deep-output-unverified 를 남긴다(test_reuse_unverified). Test_Impact_A 는 충격체 파트 24 의 motion CSV 가 있다.
+- 진짜 위험은 deep_report 산출까지 지운 런 — 그때는 궤적만이 아니라 런의 파트 응답이 다 빠진다. KCR 규칙은 「d3plot 또는 deep_reports/<런> 중 하나를 남긴다」.
+- 면별 폴더 꼴 자료는 /data/koopark · /data/Tests 에 없다 — 검증할 자료 없이 고치지 않는다. 대체 길은 있다 — 이 런들의 binout 에 rbdout · nodout 은 없지만
+  matsum 에 파트별 강체 속도(x/y/z_rbvelocity)가 있어 적분하면 궤적이 된다. 그 꼴 자료가 다시 생기면 넣는다.
