@@ -298,7 +298,7 @@ def _file_digest(path: str) -> str | None:
         return None
 
 
-def _guard_input_sanity(bundles, warnings) -> None:
+def _guard_input_sanity(bundles, warnings) -> set:
     """입력 실수 방어 — 조용히 무의미한 보고서를 내지 않는다.
 
     ① 같은 sidecar 를 두 번 넣으면 Δ 가 전부 0 인 보고서가 나오는데, 경고가
@@ -312,12 +312,14 @@ def _guard_input_sanity(bundles, warnings) -> None:
     #    실측(12-11): Test_006 의 6deg_radioss/report.json 이 LS-DYNA 판의 하드 링크였는데
     #    경로 문자열만 봐서 놓쳤다(전 셀 Δ 0 이 경고 없이 나왔다).
     seen = {}
+    dup_pairs = set()
     for i, b in enumerate(bundles):
         path = (getattr(b, "path", None) or "").strip()
         if not path:
             continue
         key = _file_digest(path) or path
         if key in seen:
+            dup_pairs.add((seen[key], i))
             first = bundles[seen[key]]
             same_path = (getattr(first, "path", None) or "").strip() == path
             warnings.append({
@@ -377,6 +379,33 @@ def _guard_input_sanity(bundles, warnings) -> None:
                         "잘못 읽은 값이라 싣지 않았다(Test_006 에서 독립 해석과 여섯 자릿수 어긋남). 다른 지표도 다시 "
                         "후처리한 report.json 으로 확인하십시오."),
         })
+    return dup_pairs
+
+
+def _identical_value_pairs(bundles, cells, dup_pairs, warnings) -> None:
+    """파일은 달라도 셀 값이 지표 전부 비트까지 같은 리비전 쌍 — 같은 해석이다(WARN).
+
+    바이트 sha256(①)은 「같은 파일 두 번」 만 잡는다. a9 지적(12-12): Test_006/6deg_radioss 는 런 산출까지 LS-DYNA 판의
+    하드 링크라 그 폴더로 리포트를 새로 만들면 바이트는 달라도 숫자는 LS-DYNA 그대로다. impact 페이로드에는 런 폴더
+    이름이 없어 이름 대신 값으로 본다. 후처리만 다른 같은 해석의 비교(도구 판 · 옵션)는 정당한 쓰임이라 ERROR 가 아니다.
+    이미 duplicate_input 이 난 쌍은 겹쳐 말하지 않는다.
+    """
+    n = len(bundles)
+    for i in range(n):
+        for j in range(i + 1, n):
+            if (i, j) in dup_pairs:
+                continue
+            both = [c for c in cells
+                    if any(v is not None for v in c["per_rev"][i]["values"].values())
+                    and any(v is not None for v in c["per_rev"][j]["values"].values())]
+            if both and all(c["per_rev"][i]["values"] == c["per_rev"][j]["values"] for c in both):
+                warnings.append({
+                    "code": "identical_values",
+                    "severity": "WARN",
+                    "message": (f"{bundles[i].label} 과 {bundles[j].label} 의 셀 값이 지표 전부 같습니다(값이 있는 {len(both)}셀) "
+                                "— 같은 해석을 다시 넣었거나(하드 링크 · 복사본 · 같은 런 산출로 다시 만든 리포트) 후처리만 다른 "
+                                "같은 해석입니다. Δ 0 은 설계 개선 · 악화가 없다는 뜻이 아닙니다."),
+                })
 
 
 def build_comparison(bundles, baseline_idx, kind, match, aligned, options, metric="g") -> dict:
@@ -384,7 +413,7 @@ def build_comparison(bundles, baseline_idx, kind, match, aligned, options, metri
         raise CompareError(f"metric 은 {list(METRIC_KEYS)} 중 하나여야 합니다 — 현재 {metric!r}")
 
     warnings = list(match.warnings) + list(aligned.warnings)
-    _guard_input_sanity(bundles, warnings)
+    dup_pairs = _guard_input_sanity(bundles, warnings)
     schema_version = _guard_schema(bundles)
     factors = _unit_factors(bundles, baseline_idx, options.unit_policy, warnings)
     # 라벨이 없으면 _unit_factors 는 조용히 넘어간다 — 불일치가 없어서가 아니라
@@ -507,6 +536,8 @@ def build_comparison(bundles, baseline_idx, kind, match, aligned, options, metri
                 "energy": {"per_rev": energy_per_rev, "delta": energy_delta},
             }
         )
+
+    _identical_value_pairs(bundles, cells, dup_pairs, warnings)
 
     if aligned.nodes and n_comparable == 0:
         warnings.append(

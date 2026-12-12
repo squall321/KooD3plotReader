@@ -304,6 +304,21 @@ def test_same_file_under_other_path_is_duplicate(tmp_path):
     assert "duplicate_input" not in codes
 
 
+def test_identical_values_in_different_files_are_warned():
+    """파일은 달라도 셀 값이 지표 전부 비트까지 같으면 같은 해석이다 — 경고한다(WARN — 후처리만 다른 비교는 정당한 쓰임이다).
+
+    a9 지적(12-12): 바이트 sha256 은 「같은 파일 두 번」 만 잡는다. Test_006/6deg_radioss 는 런 산출까지 LS-DYNA 판의 하드 링크라
+    그 폴더로 리포트를 새로 만들면 바이트는 달라도 숫자는 LS-DYNA 그대로다 — 다시 전 셀 Δ 0 이 「Radioss」 꼬리표로 나온다.
+    impact 페이로드에는 런 폴더 이름이 없어 이름 대신 값으로 본다. 이미 duplicate_input 이 난 쌍은 겹쳐 말하지 않는다.
+    """
+    codes = _warn_codes([_mini_bundle("A", "/x/a.json"), _mini_bundle("B", "/x/b.json")])
+    assert "identical_values" in codes and "duplicate_input" not in codes
+    codes = _warn_codes([_mini_bundle("A", "/x/a.json"), _mini_bundle("B", "/x/b.json", value=100.0 + 1e-9)])
+    assert "identical_values" not in codes
+    codes = _warn_codes([_mini_bundle("A", "/x/same.json"), _mini_bundle("B", "/x/same.json")])
+    assert "duplicate_input" in codes and "identical_values" not in codes
+
+
 def test_revision_order_warned_when_times_reversed():
     """YAML 순서와 생성 시각 순서가 어긋나면 추이 해석이 뒤집힌다 — 알린다."""
     codes = _warn_codes([_mini_bundle("A", "/x/a.json", "2026-08-02T00:00:00+00:00"),
