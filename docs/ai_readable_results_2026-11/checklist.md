@@ -77,7 +77,7 @@
       실폴더에서 고친 것 — federate 이름표 공백(답안기), 판정 못 한 해석 품질의 정답(질문 문장과 md 와 엇갈림)
 - [x] v61 꾸러미 /data/koopark/Post_v61 — v60 헤드 기준 · 로컬 예행(78950dd) 어긋남 0 · 45곳(12-12). 기존 산출 v60 그대로, P6 평가 덮음 기대값
 - [x] v61 push 7b5e6ff..78950dd(사용자 승인 12-12 — 승인 뒤 더한 실행기 9de9ff9 · 문서 78950dd 포함, 예행이 덮음) · pykoocae-53 굽기 요청
-- [ ] v61 배포 확인 — `check_v61.sh <SIF> v61_head` → `cmp_v61.py v60 v61_head local`(굽는 동안 push · apptainer/ · scripts/ 금지)
+- [x] v61 배포 확인 — 헤드 SIF(78950dd, 71eed82f…) `v61_head` 어긋남 0 · 57곳 · 로컬 예행과 같음(12-12). pykoocae 판정 0 · 헤드 교체 23:20 · Drive · 메일 끝
 - [x] LLM 고르기 — 사용자 결정(12-12): 사내 모델, OpenAI 호환 API
 - [x] 실행기 `brief_eval ask`(9de9ff9) — 브리프 + 질문(정답 없이) → /chat/completions → 답 JSON → score. 가짜 서버로 시험
 - [ ] 사내 모델 주소 · 모델 이름 · 토큰 환경 변수 이름 — 사용자에게 받기. 받으면 md 만 준 문답부터 실덱 아홉으로, 도구 호출을 지원하면 질의 도구 쥐여 준 문답도
