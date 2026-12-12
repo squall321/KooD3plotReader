@@ -57,7 +57,9 @@
 - [x] v60 꾸러미 /data/koopark/Post_v60 — v59 헤드(7732fc5) 기준 · 로컬 예행(eeab199) 어긋남 0 · 62곳(12-12). 브리프 ε_p reason · glstat 사건(독립 계산) ·
       federate 결함 넷 · federate 브리프 · sphere CLI 절. 예행에서 고친 것 — KE 최저 t = 0(eeab199), 비교기 쪽 실수 둘(erode7 glstat 없음 · 판 각인)
 - [x] v60 push 7732fc5..7b5e6ff(사용자 승인 12-12, a9 문서 둘 c438c86 · 0a6c0e1 포함) · pykoocae-53 에 굽기 요청
-- [ ] v60 배포 확인 — 헤드 SIF 로 `check_v60.sh <SIF> v60_head` → `cmp_v60.py v59 v60_head local`(굽는 동안 push · apptainer/ · scripts/ 금지)
+- [x] v60 배포 확인 — 헤드 SIF(7b5e6ff, 34661c79…) `v60_head` 어긋남 0 · 71곳 · 로컬 예행과 같음(12-12). pykoocae 판정 71곳 0 · 헤드 교체 04:04 · Drive · 메일 끝
+- [x] MCP 소비 — smarttwinmcp-c8 이 result_query · result_compare 를 읽기 전용으로 직접 노출(KooSlurm d8786709). 그쪽이 본 reason 없는 ε_p 칸은
+      v59 가 쓴 브리프였다 — v60 산출(Post_v60/v60_head/deep_e7)에서 헤드 SIF koo_brief 가 reason 을 그대로 내는 것을 확인해 알림
 
 ## P5. 질의 창구
 - [x] 읽기 전용 질의 `python3 -m koo_deep_report.brief_query` — show · parts · part · series · events · compare · worst(12ba392), 시험 여섯 · 실폴더 넷
