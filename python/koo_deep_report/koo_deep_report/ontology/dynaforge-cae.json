@@ -1,6 +1,6 @@
 {
   "_note": "DynaForge 해석 결과 어휘(그룹 cae) — SP import 꼴. 전각도 낙하·전위치 부분충격·단일 런 후처리 결과를 온톨로지 인스턴스로 싣기 위한 타입·관계(구조·충격해석 개념을 DynaForge 전용 slug cae_ 로 묶었다). 정본은 DynaForge platform/core/ontology/dynaforge-cae.json 이다. 만드는 쪽(KooD3plotReader python/koo_deep_report/koo_deep_report/ontology/dynaforge-cae.json)은 이 파일의 바이트 사본을 싣고 꾸러미 머리 vocabulary.sha256 으로 맞춰 본다 — 고칠 때는 정본을 고치고 `_version` 을 올린 뒤 사본을 바이트 그대로 옮긴다.",
-  "_version": "0.5",
+  "_version": "0.6",
   "groups": [
     {
       "slug": "cae",
@@ -389,7 +389,7 @@
           "label": "최대 등가응력(전 방향)",
           "data_type": "number",
           "unit": "MPa",
-          "help": "모든 런의 파트 최대 von Mises 응력 σvm = √(½Σ(σi−σj)² + 3Στ²) 중 최댓값. 삭제된 요소는 뺀 리포트 정본 값."
+          "help": "모든 런의 파트 최대 von Mises 응력 σvm = √(½Σ(σi−σj)² + 3Στ²) 중 최댓값. 삭제된 요소는 뺀 리포트 정본 값. 셸 · 두꺼운 셸 파트는 요소마다 적분점 층 가운데 최대(층 극값)를 쓴 값의 포락이다."
         },
         {
           "key": "worst_von_mises_run",
@@ -403,20 +403,20 @@
           "label": "최대 주응력(전 방향)",
           "data_type": "number",
           "unit": "MPa",
-          "help": "σ1 의 전 런 최댓값 — 인장 파괴 판단."
+          "help": "σ1 의 전 런 최댓값 — 인장 파괴 판단. 셸 · 두꺼운 셸 파트는 요소마다 적분점 층 가운데 최대(층 극값)를 쓴 값의 포락이다."
         },
         {
           "key": "worst_min_principal",
           "label": "최소 주응력(전 방향)",
           "data_type": "number",
           "unit": "MPa",
-          "help": "σ3 의 전 런 최솟값(가장 큰 압축)."
+          "help": "σ3 의 전 런 최솟값(가장 큰 압축). 셸 · 두꺼운 셸 파트는 요소마다 적분점 층 가운데 최소(층 극값)를 쓴 값의 포락이다."
         },
         {
           "key": "worst_plastic_strain",
           "label": "최대 유효소성변형률(전 방향)",
           "data_type": "number",
-          "help": "εp 의 전 런 최댓값. 탄성분을 뺀 영구변형."
+          "help": "εp 의 전 런 최댓값. 탄성분을 뺀 영구변형. 셸 · 두꺼운 셸 파트는 요소마다 적분점 층 가운데 최대(층 극값)를 쓴 값의 포락이다."
         },
         {
           "key": "worst_g",
@@ -454,7 +454,7 @@
             "CRITICAL",
             "UNKNOWN"
           ],
-          "help": "어휘 공통: 안전율 < 1 CRITICAL, < 1.5 WARNING(불완전하면 WARNING). 전각도 낙하만 가속도 > 200,000 G CRITICAL, > 50,000 G WARNING 을 더한다(그 리포트의 규칙 — 부분충격 리포트는 가속도 절대 기준을 두지 않는다). 응력 한계가 없고 가속도도 안 걸리면 UNKNOWN. 철자는 DynaForge 소견 심각도와 같다."
+          "help": "어휘 공통: 안전율 < 1 CRITICAL, < 1.5 WARNING(불완전하면 WARNING). 전각도 낙하만 가속도 > 200,000 G CRITICAL, > 50,000 G WARNING 을 더한다(부분충격은 가속도 기준 없음). 응력 한계도 가속도도 안 걸리면 UNKNOWN. 철자는 DynaForge 소견 심각도와 같다."
         },
         {
           "key": "von_mises_cov",
@@ -499,7 +499,7 @@
           "label": "최대 등가응력",
           "data_type": "number",
           "unit": "MPa",
-          "help": "von Mises 등가응력 σvm 의 시간·요소 최대(삭제 요소 제외)."
+          "help": "von Mises 등가응력 σvm 의 시간·요소 최대(삭제 요소 제외). 셸 · 두꺼운 셸 요소는 적분점 층 가운데 최대(층 극값)가 그 요소의 값이다."
         },
         {
           "key": "peak_von_mises_time",
@@ -512,7 +512,7 @@
           "label": "최대 주응력",
           "data_type": "number",
           "unit": "MPa",
-          "help": "최대 주응력 σ1(인장)의 최대."
+          "help": "최대 주응력 σ1(인장)의 최대. 셸 · 두꺼운 셸 요소는 적분점 층 가운데 최대(층 극값)가 그 요소의 값이다."
         },
         {
           "key": "peak_max_principal_time",
@@ -525,13 +525,13 @@
           "label": "최소 주응력",
           "data_type": "number",
           "unit": "MPa",
-          "help": "최소 주응력 σ3(압축)의 최소."
+          "help": "최소 주응력 σ3(압축)의 최소. 셸 · 두꺼운 셸 요소는 적분점 층 가운데 최소(층 극값)가 그 요소의 값이다."
         },
         {
           "key": "peak_plastic_strain",
           "label": "최대 유효소성변형률",
           "data_type": "number",
-          "help": "유효소성변형률 εp 의 최대. 덱이 소성을 내지 않으면 없다."
+          "help": "유효소성변형률 εp 의 최대. 덱이 소성을 내지 않으면 없다. 셸 · 두꺼운 셸 요소는 적분점 층 가운데 최대(층 극값)가 그 요소의 값이다."
         },
         {
           "key": "peak_vm_strain",
@@ -1008,6 +1008,13 @@
           "key": "recommendation",
           "label": "권고",
           "data_type": "text_long"
+        },
+        {
+          "key": "failure_mode",
+          "label": "고장 종류",
+          "data_type": "text",
+          "pattern": "^\\S(?:[^\\r\\n]{0,118}\\S)?$",
+          "help": "소견이 가리키는 고장 종류 — 코어 고장모드(failure_mode)의 이름이나 별칭(예 crack · delamination). 닫힌 목록이 아니다 — 받는 쪽이 코어 다리(indicates)로 풀고 안 풀리면 후보로 보인다. 모르면 싣지 않는다(그때는 제목으로 부른다). 한 줄 · 앞뒤 공백 없이 120자 안."
         }
       ]
     }
