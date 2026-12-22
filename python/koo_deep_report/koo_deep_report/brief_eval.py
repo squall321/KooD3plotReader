@@ -399,6 +399,18 @@ def _run_oracle(q: dict, folder: Path) -> dict:
             "answers": answers}
 
 
+def _spell_nonfinite(x):
+    """받은 답의 비유한 실수를 이름 글자로 — 출력은 엄격한 JSON(allow_nan=False)이다. null 로 바꾸지 않는다: 「모른다」 로 뒤바뀌고,
+    정답이 없음인 문항에서는 맞음이 된다. 글자 "NaN" · "Infinity" 는 다시 읽어 채점해도 같은 판정이다."""
+    if isinstance(x, float) and not math.isfinite(x):
+        return "NaN" if math.isnan(x) else "Infinity" if x > 0 else "-Infinity"
+    if isinstance(x, dict):
+        return {k: _spell_nonfinite(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_spell_nonfinite(v) for v in x]
+    return x
+
+
 def _to_float(v):
     """유한한 수만 — NaN 은 어떤 비교도 거짓이라 허용 오차 검사를 빠져나가고, 무한대는 int() 에서 예외가 난다"""
     if isinstance(v, bool):
@@ -457,7 +469,7 @@ def score(q: dict, a: dict) -> dict:
     """답을 정답과 맞댄다 — 빠진 문항은 모른다(abstained). 지어낸 답 비율은 정답이 「없음」 인 문항 가운데 값을 댄 비율"""
     ans = (a or {}).get("answers") or {}
     rows = [{"id": x["id"], "type": x["type"], "verdict": _verdict(x, ans.get(x["id"])), "expected": x["answer"],
-             "got": ans.get(x["id"]), **({"truth_from": x["truth_from"]} if "truth_from" in x else {})} for x in q["questions"]]
+             "got": _spell_nonfinite(ans.get(x["id"])), **({"truth_from": x["truth_from"]} if "truth_from" in x else {})} for x in q["questions"]]
     count = {v: sum(1 for r in rows if r["verdict"] == v) for v in VERDICTS}
     n = len(rows)
     n_null = sum(1 for x in q["questions"] if x["answer"].get("value") is None)
@@ -549,10 +561,10 @@ def ask(q: dict, brief_path, base_url: str, model: str, api_key_env: str | None 
     text = ((((resp.get("choices") or [{}])[0]).get("message") or {}).get("content")) or ""
     answers, err = _parse_answers(text, {x["id"] for x in q["questions"]})
     return {"format": "koo.eval_answers", "format_version": FORMAT_VERSION, "producer": "koo_deep_report.brief_eval.ask",
-            "answers": answers,
+            "answers": _spell_nonfinite(answers),
             "llm": {"base_url": base_url, "model": model, "brief": {"file": brief_path.name, "sha256": _sha256(brief_path)},
                     "mode": "md" if brief_path.suffix == ".md" else "json", "seconds": round(time.time() - t0, 2),
-                    "usage": resp.get("usage"), "raw": text, **({"parse_error": err} if err else {})}}
+                    "usage": _spell_nonfinite(resp.get("usage")), "raw": text, **({"parse_error": err} if err else {})}}
 
 
 def main(argv=None) -> int:
