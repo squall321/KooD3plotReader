@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -399,14 +400,14 @@ def _run_oracle(q: dict, folder: Path) -> dict:
 
 
 def _to_float(v):
+    """유한한 수만 — NaN 은 어떤 비교도 거짓이라 허용 오차 검사를 빠져나가고, 무한대는 int() 에서 예외가 난다"""
     if isinstance(v, bool):
         return None
-    if isinstance(v, (int, float)):
-        return float(v)
     try:
-        return float(str(v).replace(",", "").strip())
-    except ValueError:
+        f = float(v) if isinstance(v, (int, float)) else float(str(v).replace(",", "").strip())
+    except (ValueError, OverflowError):
         return None
+    return f if math.isfinite(f) else None
 
 
 def _to_int(v):
