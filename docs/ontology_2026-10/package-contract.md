@@ -17,7 +17,7 @@
 | 0.3 | `72ff9b49…4d64` | 첫 정본(0.2 와 내용 같음, 정본 위치 · `_version` 칸) | f60d1d5 배포판 |
 | 0.4 | `59b4e70b…24fa` | `cae_run.flow_scalars_only`(bool) — 2패스가 시계열을 뺀 런(DynaForge bd03428) | 그다음 판 |
 | 0.5 | `c42d02b3…f277b` | `cae_hotspot.criterion` 에 plastic_strain · plastic_work, 기준별 값 칸 `plastic_strain_mean/max`(무차원) · `plastic_work_mean/max`(mJ/mm³) — 기준마다 한 쌍만 채운다, 응력 기준만 `stress_*`(KooRemapper 32cc364) | v47 (2026-11-07) |
-| 0.6 | `2a7f61f3…4335` | `cae_finding.failure_mode`(선택, text) — 소견이 가리키는 고장 종류, 코어 고장모드의 이름이나 별칭. 글자 그대로 같아야 규칙 선이 되고, 있는데 안 맞으면 제목으로 다시 견주지 않는다 — **모르면 싣지 않는다**. 셸 층 극값 도움말(KooRemapper 4391f73b · 61643808). 0.5 꾸러미도 그대로 받는다 | 다음 판(v62) — failure_mode 는 비운다(아래) |
+| 0.6 | `2a7f61f3…4335` | `cae_finding.failure_mode`(선택, text) — 소견이 가리키는 고장 종류, 코어 고장모드의 이름이나 별칭. 글자 그대로 같아야 규칙 선이 되고, 있는데 안 맞으면 제목으로 다시 견주지 않는다 — **모르면 싣지 않는다**. 셸 층 극값 도움말(KooRemapper 4391f73b · 61643808). 0.5 꾸러미도 그대로 받는다 | v62 (2026-12-23) — failure_mode 는 비운다(아래) |
 
 **failure_mode 를 비우는 까닭(2026-12-22)** — 채울 소견은 「… : stress exceeds yield …」(전각도 낙하 · 부분충격) 하나뿐이고, 허브 고장모드의 key · 이름 · 별칭과
 글자 그대로여야 선이 된다. DynaForge 답 — 개발 박스는 허브를 받은 적이 없어(고장모드 객체 0) 실제 이름을 모르고, 시험 자료의 FM-YIELD · 「항복」 은 허브 값이 아니다.

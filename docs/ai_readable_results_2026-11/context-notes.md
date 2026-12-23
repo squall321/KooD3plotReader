@@ -289,3 +289,9 @@
   DynaForge 의 실제 검사 함수(`platform/backend/app/reports/onto_package.py` 의 check)에 넣는다. 셋 다 읽기만 한다.
 - **비교기 자체 시험** — 예행 사본에서 파일 하나씩 망가뜨린 여덟 가지를 전부 잡고, 멀쩡한 사본은 0. v61 을 새 판 자리에 넣으면 49곳(잘못 구운 판을 잡는다).
   길에 고친 내 잘못 둘 — md 덮음 비교에서 target(태그 폴더 · 지문)을 안 뺀 것, 실패한 score 산출을 읽다 비교기가 죽던 것.
+
+## 2026-12-23 v62 배포(ff15d2f)
+
+- 헤드 /opt/apptainers — 헤드리스 a29dca30…d4af, GUI 587702ff…bacf, 둘 다 VERSION ff15d2f(직접 확인). `v62_head` 어긋남 0 · 156곳, 사용자 폴더에 쓴 파일 없음.
+- 되돌릴 판(v61)은 `/opt/apptainers/SmartTwinPostprocessor{,GUI}_backup_20261223_121113.sif`. 노드에는 배포하지 않았다(v61 때와 같다).
+- 이제 사내 LLM 평가를 SIF 안에서 돌려도 된다 — NaN · 무한대 답을 바르게 채점하는 판이다.
