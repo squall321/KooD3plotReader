@@ -1300,6 +1300,20 @@ def load_per_part_motions(
         if pm.vel_mag:
             pm.peak_vel = float(max(pm.vel_mag))
         motions[pid] = pm
+    # 빌드 기록이 없는(2026-09 이전) 분석기는 가속도를 속도의 차분으로 냈다. 솔버는 종료 때
+    # 상태를 하나 더 쓰므로 마지막 간격만 짧고, 그 차분이 최대 가속도로 뽑힌다.
+    if _reuse and issues is not None and not (getattr(d3plot_result, "metadata", None) or {}).get("tool_commit"):
+        spikes = {}
+        for pid, pm in motions.items():
+            a, t = pm.acc_mag, pm.times
+            if len(a) > 3 and t[-1] - t[-2] < 0.5 * (t[-2] - t[-3]) and a[-1] > max(a[:-1]) > 0:
+                spikes[pid] = a[-1] / max(a[:-1])
+        if spikes:
+            issues.append({
+                "kind": "motion-end-spike", "pos_name": None, "exc_class": None,
+                "msg": f"part {', '.join(str(p) for p in sorted(spikes))} — 최대 가속도가 해석 종료 때의 짧은 "
+                       f"마지막 간격에서 나왔다(그 점을 빼면 최대 {max(spikes.values()):.1f}배 작아진다). 빌드 기록이 없는 "
+                       f"옛 분석기 산출물을 재사용한 탓이다 — {work_dir} 를 치우고 다시 만들면 바로잡힌다"})
     return motions, d3plot_result
 
 

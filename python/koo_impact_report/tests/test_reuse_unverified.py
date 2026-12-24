@@ -73,6 +73,39 @@ def test_present_and_fresh_d3plot_records_nothing(tmp_path: Path, monkeypatch):
     assert issues == [], issues
 
 
+_HEAD = _CSV.split("\n")[0] + "\n"
+
+
+def _end_spike(work: Path, times: list[float], acc: list[float]) -> None:
+    body = "".join(f"{t:.6f},0,0,0,0,0,0,0,0,{a},0,0,{a}\n" for t, a in zip(times, acc))
+    _touch(work / "motion" / "part_1_motion.csv", 1_000_000_001_000_000_000, (_HEAD + body).encode())
+
+
+def _reuse_issues(tmp_path: Path, monkeypatch, meta: dict, times, acc) -> list[dict]:
+    import koo_deep_report.core.d3plot_reader as dr
+    from types import SimpleNamespace
+    monkeypatch.setattr(dr, "_parse_outputs", lambda *a, **k: SimpleNamespace(metadata=meta))
+    work = _deep_outputs(tmp_path)
+    _end_spike(work, times, acc)
+    _touch(tmp_path / "Output" / "d3plot", 1_000_000_000_000_000_000, b"x")
+    issues: list[dict] = []
+    loader.load_per_part_motions(tmp_path / "Output" / "d3plot", work_dir=work, issues=issues)
+    return [i for i in issues if i["kind"] == "motion-end-spike"]
+
+
+def test_old_build_end_spike_is_reported(tmp_path: Path, monkeypatch):
+    """빌드 기록 없는 옛 산출물에서 최대 가속도가 종료 때의 짧은 마지막 간격에서 나오면 알린다(실측 최대 3.4배)."""
+    found = _reuse_issues(tmp_path, monkeypatch, {}, [0.0, 1e-5, 2e-5, 3e-5, 3.1e-5], [0, 20.0, 50.0, 10.0, 150.0])
+    assert len(found) == 1 and "part 1" in found[0]["msg"] and "3.0배" in found[0]["msg"]
+
+
+def test_known_build_or_regular_end_is_not_reported(tmp_path: Path, monkeypatch):
+    """기록된 가속도를 쓰는 지금 판이거나, 마지막 간격이 고르면 진짜 최대일 수 있다 — 말하지 않는다."""
+    t_short, t_even, acc = [0.0, 1e-5, 2e-5, 3e-5, 3.1e-5], [0.0, 1e-5, 2e-5, 3e-5, 4e-5], [0, 20.0, 50.0, 10.0, 150.0]
+    assert _reuse_issues(tmp_path / "a", monkeypatch, {"tool_commit": "ff15d2f"}, t_short, acc) == []
+    assert _reuse_issues(tmp_path / "b", monkeypatch, {}, t_even, acc) == []
+
+
 def test_all(tmp_path: Path, monkeypatch):
     """진입점 — 이 파일의 시험을 모두 돌린다."""
     test_missing_d3plot_reuse_is_recorded(tmp_path / "a", monkeypatch)
