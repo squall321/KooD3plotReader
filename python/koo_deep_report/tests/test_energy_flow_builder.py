@@ -11,7 +11,7 @@ import math
 import pytest
 
 from koo_deep_report.core.binout_reader import (
-    BinoutData, MatSumData, RcforcInterface,
+    GlstatBranchData, BinoutData, MatSumData, RcforcInterface,
 )
 from koo_deep_report.core.energy_flow_builder import (
     build_flow_graph, _downsample_indices, _cumtrapz,
@@ -181,6 +181,15 @@ def test_scalars():
     assert g["energy_dissipated"] == 4.5
 
 
+def test_dissipation_keeps_the_sign_of_contact_energy():
+    """음의 접촉 에너지(접촉이 에너지를 만들어 낸 런)를 소산으로 둔갑시키지 않는다."""
+    b = _make_binout()
+    b.glstat = GlstatBranchData(t=[0.0, 2.0], kinetic_energy=[100.0, 85.0], sliding_interface_energy=[0.0, -12.0],
+                                hourglass_energy=[0.0, 2.0])
+    g = build_flow_graph(b, _make_contact_map(), PART_NAMES, impactor_pid=1)
+    assert g["energy_dissipated"] == -10.0
+
+
 def test_contact_map_none_demotes_to_pseudo():
     """contact_map=None → 인터페이스 양끝이 유령 iface 노드, work 비어있음."""
     g = build_flow_graph(_make_binout(), None, PART_NAMES, impactor_pid=1)
@@ -194,7 +203,7 @@ def test_contact_map_none_demotes_to_pseudo():
     assert ghost["kinetic_ts"] == [] and ghost["times"] == []
     for e in g["edges"]:
         assert e["src"].startswith("iface:") and e["dst"].startswith("iface:")
-        assert e["work_cum_ts"] == [] and e["total_work"] == 0.0
+        assert e["work_cum_ts"] == [] and e["total_work"] is None      # 셈하지 못한 일은 0 이 아니다
     # 임펄스는 여전히 계산 (엔드포인트 유령이어도)
     assert {e["contact_id"] for e in g["edges"]} == {10, 20}
 
@@ -322,3 +331,35 @@ def test_write_ua_schema_survives_readonly(tmp_path):
     """마커를 못 써도 본작업이 죽으면 안 된다 (읽기전용 NFS 등)."""
     from koo_deep_report.__main__ import _write_ua_schema
     _write_ua_schema(tmp_path / "does_not_exist")   # 예외가 새면 실패
+
+
+# --- 일의 부호 — rcforc 는 두 면을 반대 부호로 적는다 ------------------------------------------
+# 실덱(Test_Impact_A · Test_006)에서 두 면의 피크는 반올림(1e-7)만큼만 다르다. 피크가 큰 쪽의 힘을 그대로 쓰면
+# 같은 물리에서 일의 부호가 그 반올림으로 갈렸다. 받는 쪽(dst)이 받은 힘으로 셈해야 한다.
+@pytest.mark.parametrize("ds, dm", [(0.0, 1e-6), (1e-6, 0.0)])
+def test_work_sign_does_not_follow_rounding(ds, dm):
+    b = _make_binout()
+    f = [0.0, 100.0, 200.0]
+    z = [0.0, 0.0, 0.0]
+    # 파트 1(slave, 빠름)이 파트 2(master)를 +x 로 민다 → master 가 받는 힘 +, slave 가 받는 힘 −
+    b.rcforc = [
+        RcforcInterface(10, "C10", 0, [0.0, 1.0, 2.0], [-v * (1 + ds) for v in f], z, z),
+        RcforcInterface(10, "C10", 1, [0.0, 1.0, 2.0], [v * (1 + dm) for v in f], z, z),
+    ]
+    e = build_flow_graph(b, _make_contact_map(), {}, impactor_pid=1)["edges"][0]
+    assert (e["src"], e["dst"]) == ("1", "2")
+    assert e["total_work"] == pytest.approx(800.0, rel=1e-5)
+    # 방향이 뒤집혀도(임팩터가 파트 2) 상대 운동에 쓴 일은 그대로다 — F_dst 와 속도 차가 함께 뒤집힌다
+    e = build_flow_graph(b, _make_contact_map(), {}, impactor_pid=2)["edges"][0]
+    assert (e["src"], e["dst"]) == ("2", "1")
+    assert e["total_work"] == pytest.approx(800.0, rel=1e-5)
+
+
+@pytest.mark.parametrize("side, sign", [(0, -1.0), (1, 1.0)])
+def test_work_sign_with_one_recorded_side(side, sign):
+    b = _make_binout()
+    z = [0.0, 0.0, 0.0]
+    b.rcforc = [RcforcInterface(10, "C10", side, [0.0, 1.0, 2.0], [sign * v for v in (0.0, 100.0, 200.0)], z, z),
+                RcforcInterface(10, "C10", 1 - side, [0.0, 1.0, 2.0], [0.0, 1e-3, 0.0], z, z)]   # 잔류값뿐인 면
+    e = build_flow_graph(b, _make_contact_map(), {}, impactor_pid=1)["edges"][0]
+    assert e["total_work"] == pytest.approx(800.0, rel=1e-5)

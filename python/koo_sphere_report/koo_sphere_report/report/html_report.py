@@ -73,7 +73,7 @@ def _compact_energy_flows(energy_flows: dict, detail_folders=None) -> dict:
                 "name": e.get("name", ""), "cid": e.get("contact_id", -1),
                 "f": e.get("force_mag_ts") or [],
                 "fei": int(e.get("first_engage_idx", 0)),
-                "tw": float(e.get("total_work", 0.0)),
+                "tw": e.get("total_work"),   # None = 셈하지 못함(한쪽이 파트가 아님)
                 "ti": float(e.get("total_impulse", 0.0)),
                 "pf": float(e.get("peak_force", 0.0)),
             }
@@ -920,7 +920,7 @@ def _contact_profile(flows: dict, results: list) -> dict:
             cells[key][ai] = (
                 float(e.get("peak_force") or 0.0),
                 float(e.get("total_impulse") or 0.0),
-                float(e.get("total_work") or 0.0),
+                e.get("total_work"),
             )
 
     # 해결된 파트쌍 먼저, 그 안에서 최대 접촉력 내림차순 — 결정적 정렬

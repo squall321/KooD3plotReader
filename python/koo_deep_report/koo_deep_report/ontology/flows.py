@@ -90,7 +90,7 @@ def add_transfers(pkg, flows: dict, run_keys: dict[str, str], part_keys: dict[in
                 "run": run_key, "contact": ckey, "from_part": sk, "to_part": dk,
                 "peak_force": e.get("peak_force"),
                 "total_impulse": e.get("total_impulse"),
-                # 일은 양 끝이 실제 파트일 때만 셈한다 — 아니면 빌더가 0 을 넣는다. 0 을 싣지 않는다.
+                # 일은 양 끝이 실제 파트일 때만 셈한다. 옛 산출물은 셈하지 못한 일을 0 으로 적었으므로 여기서도 거른다.
                 "total_work": e.get("total_work") if (sk and dk) else None,
                 "first_engage_time": e.get("first_engage_t"),
                 "propagation_depth": int(d) if isinstance(d, int) else None,

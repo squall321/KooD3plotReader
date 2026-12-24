@@ -259,7 +259,7 @@ def _build_payload(report: ImpactReport, tier_override=None) -> dict:
         _ef_items = list(report.energy_flows.items())
         _topk = getattr(_tier, "energy_flow_topk", 0)
         if _topk > 0 and len(_ef_items) > _topk:
-            _ef_items.sort(key=lambda kv: -(getattr(kv[1], "energy_dissipated", 0.0) or 0.0))
+            _ef_items.sort(key=lambda kv: -abs(getattr(kv[1], "energy_dissipated", 0.0) or 0.0))
             _ef_items = _ef_items[:_topk]
         for pos_id, flow in _ef_items:
             energy_flows[pos_id] = _energy_flow_dict(flow)
@@ -311,15 +311,9 @@ def _build_payload(report: ImpactReport, tier_override=None) -> dict:
     # energy_flows 가 비어있으면 (real 데이터 없음 + Mock 차단) diss_pct 는
     # 측정 불가 → None 으로 표시 (JS 측에서 '—' 또는 'N/A' 렌더). 이전 코드는
     # 0.0 으로 fallback 해서 '0%' 가 표시되어 "에너지 0% 흡수" 라는 거짓 의미.
-    if energy_flows:
-        diss_pct = 0.0
-        for fl in energy_flows.values():
-            ki = fl.get("ke_init", 0.0)
-            d = fl.get("dissipated", 0.0)
-            if ki > 0:
-                diss_pct = max(diss_pct, 100.0 * d / ki)
-    else:
-        diss_pct = None  # 측정 불가
+    # 음수(접촉이 에너지를 만들어 낸 런)도 0 으로 접지 않는다.
+    diss_pct = max((100.0 * fl.get("dissipated", 0.0) / fl["ke_init"]
+                    for fl in (energy_flows or {}).values() if fl.get("ke_init", 0.0) > 0), default=None)
 
     # C2 (QA): 유효(접촉) 런 수 — s1 각주/파이프라인 소비용
     _sq_for_kpi = getattr(report, "solver_quality", None) or {}

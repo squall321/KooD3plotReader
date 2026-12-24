@@ -101,7 +101,7 @@ def build_energy_flow_from_binout(
             work_cum_ts=list(e.get("work_cum_ts") or []),
             peak_force=float(e.get("peak_force", 0.0)),
             total_impulse=float(e.get("total_impulse", 0.0)),
-            total_work=float(e.get("total_work", 0.0)),
+            total_work=e.get("total_work"),
         )
         for e in g["edges"]
     ]

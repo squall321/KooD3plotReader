@@ -93,7 +93,7 @@ def write_energy_flow_csv(output_dir: Path, binout_data, keyword_path: Path | No
                     e.get("peak_force", 0.0),
                     t_engage,
                     e.get("total_impulse", 0.0),
-                    e.get("total_work", 0.0),
+                    "" if e.get("total_work") is None else e["total_work"],   # 셈하지 못한 일은 빈 칸
                     e.get("confidence", 1.0),
                 ])
     except OSError:

@@ -229,8 +229,10 @@ def build_flow_graph(binout, contact_map, part_names: dict[int, str],
     # --- rcforc 인터페이스 dedup (같은 interface_id 는 peak|F| 큰 side 채택) ---
     rcforc = list(getattr(binout, "rcforc", []) or [])
     best_iface: dict[int, object] = {}
+    side_of: dict[tuple[int, int], object] = {}     # (interface_id, side) → 그 면이 받은 힘 (0=slave, 1=master)
     for r in rcforc:
         iid = int(getattr(r, "interface_id", -1))
+        side_of[(iid, int(getattr(r, "side", -1)))] = r
         cur = best_iface.get(iid)
         if cur is None or r.peak_fmag > cur.peak_fmag:
             best_iface[iid] = r
@@ -329,7 +331,7 @@ def build_flow_graph(binout, contact_map, part_names: dict[int, str],
     # 각 후보: node_a=slave, node_b=master (contact_map 기준), 유령이면 iface 노드
     raw_edges: list[dict] = []
     for iid, r in best_iface.items():
-        rt, fm, fx, fy, fz = _trim_iface(r)
+        rt, fm, *_ = _trim_iface(r)
         if not rt:
             continue
         peak_force = max(fm) if fm else 0.0
@@ -368,7 +370,7 @@ def build_flow_graph(binout, contact_map, part_names: dict[int, str],
         raw_edges.append({
             "iid": iid, "a_id": a_id, "b_id": b_id,
             "a_real": a_real, "b_real": b_real, "a_idx": a_idx, "b_idx": b_idx,
-            "rt": rt, "fm": fm, "fx": fx, "fy": fy, "fz": fz,
+            "rt": rt, "fm": fm,
             "cimp_full": cimp_full, "peak_force": peak_force,
             "total_impulse": total_impulse, "confidence": confidence, "name": ename,
         })
@@ -451,14 +453,25 @@ def build_flow_graph(binout, contact_map, part_names: dict[int, str],
             first_engage_idx = min(range(len(ref_t)),
                                    key=lambda k: abs(ref_t[k] - first_engage_t))
 
-        # work: 양끝이 실파트 + rbvelocity 존재일 때만
+        # work: 양끝이 실파트 + rbvelocity 존재일 때만. 셈하지 못했으면 None — 0 을 넣으면 잰 0 으로 읽힌다.
         work_cum_ts: list[float] = []
-        total_work = 0.0
+        total_work = None
         if src_real and dst_real and src_idx is not None and dst_idx is not None \
                 and ms.x_rbvelocity and ms.y_rbvelocity and ms.z_rbvelocity:
-            fx_f = [_interp(rt, e["fx"], tt) for tt in t_full]
-            fy_f = [_interp(rt, e["fy"], tt) for tt in t_full]
-            fz_f = [_interp(rt, e["fz"], tt) for tt in t_full]
+            # 받는 쪽(dst)이 받은 힘으로 셈한다. rcforc 는 두 면을 반대 부호로 적고 피크는 반올림만큼만 다르므로,
+            # 피크가 큰 쪽(best_iface)의 힘을 그대로 쓰면 일의 부호가 그 반올림으로 갈린다. dst 면이 사실상
+            # 기록되지 않았으면(상대가 '전체' 인 접촉) 반대 면의 힘을 뒤집는다.
+            dst_side = 0 if dst_id == a_id else 1
+            rd = side_of.get((e["iid"], dst_side))
+            sgn = 1.0
+            if rd is None or rd.peak_fmag < _ENGAGE_FORCE_REL * e["peak_force"]:
+                rd = best_iface[e["iid"]]
+                if int(getattr(rd, "side", -1)) == 1 - dst_side:
+                    sgn = -1.0
+            dt_, _, dfx, dfy, dfz = _trim_iface(rd)
+            fx_f = [sgn * _interp(dt_, dfx, tt) for tt in t_full]
+            fy_f = [sgn * _interp(dt_, dfy, tt) for tt in t_full]
+            fz_f = [sgn * _interp(dt_, dfz, tt) for tt in t_full]
             power = []
             for a, gi in enumerate(keep):
                 dvx = float(ms.x_rbvelocity[gi][src_idx]) - float(ms.x_rbvelocity[gi][dst_idx])
@@ -477,7 +490,7 @@ def build_flow_graph(binout, contact_map, part_names: dict[int, str],
             "work_cum_ts": work_cum_ts,
             "peak_force": _num(e["peak_force"]),
             "total_impulse": _num(e["total_impulse"]),
-            "total_work": _num(total_work),
+            "total_work": None if total_work is None else _num(total_work),
             "confidence": _num(e["confidence"]),
             # first_engage_t 가 기준값이다. first_engage_idx 는 그 시각에
             # 가장 가까운 ref 축 인덱스로, 솎은 격자에 스냅된 근사다.
@@ -515,16 +528,18 @@ def build_flow_graph(binout, contact_map, part_names: dict[int, str],
     else:
         impactor_ke_final = sum(float(v) for v in ke[keep[-1]]) if ke else 0.0
 
+    # 부호를 지킨다 — 음의 접촉 에너지는 접촉이 에너지를 만들어 낸 것이라, 절댓값으로 더하면
+    # 없는 소산이 생기고 보존 잔차가 그 두 배만큼 틀린다.
     if glstat is not None:
         energy_dissipated = (
-            abs(_last(getattr(glstat, "sliding_interface_energy", [])))
-            + abs(_last(getattr(glstat, "hourglass_energy", [])))
-            + abs(_last(getattr(glstat, "system_damping_energy", [])))
-            + abs(_last(getattr(glstat, "eroded_kinetic_energy", [])))
+            _last(getattr(glstat, "sliding_interface_energy", []))
+            + _last(getattr(glstat, "hourglass_energy", []))
+            + _last(getattr(glstat, "system_damping_energy", []))
+            + _last(getattr(glstat, "eroded_kinetic_energy", []))
         )
     else:
         hg = ms.hourglass_energy if getattr(ms, "hourglass_energy", None) else []
-        energy_dissipated = sum(abs(float(v)) for v in hg[keep[-1]]) if hg else 0.0
+        energy_dissipated = sum(float(v) for v in hg[keep[-1]]) if hg else 0.0
 
     return {
         "nodes": nodes,

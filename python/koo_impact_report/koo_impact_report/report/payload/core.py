@@ -54,7 +54,7 @@ def _energy_flow_dict(flow: EnergyFlow) -> dict:
             "w": [round(_safe(v), 4) for v in e.work_cum_ts],
             "peak_f": _safe(e.peak_force),
             "total_imp": _safe(e.total_impulse),
-            "total_w": _safe(e.total_work),
+            "total_w": None if e.total_work is None else _safe(e.total_work),
         }
         for e in flow.edges
     ]
@@ -117,7 +117,7 @@ def build_contact_profile(energy_flows: dict, positions: list) -> dict:
             cells[key][ai] = (
                 float(getattr(e, "peak_force", 0.0) or 0.0),
                 float(getattr(e, "total_impulse", 0.0) or 0.0),
-                float(getattr(e, "total_work", 0.0) or 0.0),
+                getattr(e, "total_work", None),
             )
 
     def _rank(k):

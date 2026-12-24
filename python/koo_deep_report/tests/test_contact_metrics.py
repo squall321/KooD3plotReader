@@ -126,7 +126,7 @@ def test_pair_resolution_and_note():
 
 
 def test_no_impulse_momentum_check():
-    """충격량↔운동량 비교는 싣지 않는다 (부호 규약상 늘 불일치로 보인다)."""
+    """충격량↔운동량 비교는 싣지 않는다 (기록되지 않는 자기 접촉 때문에 늘 불일치로 보인다)."""
     m = build_contact_metrics(_binout([_iface(1, 0, [0.0, 10.0, 0.0, 0.0])]))
     assert "impulse_momentum" not in m["checks"]
     assert set(m["checks"]) == {"newton3", "timing", "sliding_energy"}

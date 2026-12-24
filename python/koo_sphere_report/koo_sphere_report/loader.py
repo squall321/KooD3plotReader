@@ -923,7 +923,7 @@ def _slim_flow(g: dict) -> dict:
             "contact_id": e.get("contact_id", -1), "name": e.get("name", ""),
             "peak_force": pf,
             "total_impulse": float(e.get("total_impulse") or 0.0),
-            "total_work": float(e.get("total_work") or 0.0),
+            "total_work": e.get("total_work"),      # None = 셈하지 못함(한쪽이 파트가 아님)
         })
     # 파트별 에너지 — _attach_part_energy 가 쓰는 스칼라 6개뿐이다.
     pe = {}

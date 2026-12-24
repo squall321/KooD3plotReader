@@ -359,7 +359,7 @@ class EnergyEdge:
     work_cum_ts: list[float] = field(default_factory=list)
     peak_force: float = 0.0
     total_impulse: float = 0.0
-    total_work: float = 0.0
+    total_work: float | None = None      # None = 셈하지 못함(한쪽이 파트가 아님)
 
 
 @dataclass

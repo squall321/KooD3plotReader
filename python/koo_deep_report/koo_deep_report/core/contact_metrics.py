@@ -228,9 +228,11 @@ def build_contact_metrics(binout, contact_map=None, part_names=None) -> dict:
     }}
 
     # --- 검증 ② 접촉 동시성 -----------------------------------------------
-    # 충격량 대 운동량 비교는 **의도적으로 넣지 않았다.** rcforc 는 master/slave
-    # 를 같은 부호로 기록해 내부 접촉쌍이 상쇄되지 않고, ∫|F|dt 는 방향을 버린다.
-    # 실측에서 내부 TIED 25개 합이 Δp 의 280배로 나와 늘 '불일치' 로 보였다.
+    # 충격량 대 운동량 비교는 **의도적으로 넣지 않았다.** rcforc 는 두 면을 반대
+    # 부호로(각 면이 받은 힘) 적으므로 벡터로 더하면 닫혀야 하지만, 자기 접촉
+    # (*CONTACT_AUTOMATIC_SINGLE_SURFACE)의 힘은 LS-DYNA 가 기본으로 내지 않는다.
+    # 실측 Test_Impact_A 075531 — 임팩터 운동량 변화의 52 % 만 기록된 접촉으로
+    # 설명되고, 말단 파트는 TIED 힘의 대부분이 기록되지 않은 그 접촉과 상쇄된다.
     # 늘 실패처럼 보이는 지표는 사람을 검증에서 멀어지게 하므로 싣지 않는다.
     pts = [m.peak_time for m in mets if m.peak_time is not None and (m.peak_force or 0) > 0]
     t0s = [m.engage_t0 for m in mets if m.engage_t0 is not None]
