@@ -59,3 +59,21 @@ def test_unknown_position_is_skipped():
     """payload positions 에 없는 pos_id 는 조용히 건너뛴다 (인덱스 오류 금지)."""
     cp = build_contact_profile({"ZZZ": _F([_E("1", "2", 10, 5.0)])}, POS)
     assert cp["pairs"] == []
+
+
+def test_two_contacts_on_one_pair_keep_both():
+    """같은 두 파트를 잇는 접촉이 둘이면(예: TIED + AUTOMATIC) 뒤의 것이 앞의 것을 덮지 않는다."""
+    cp = build_contact_profile({"P1": _F([_E("1", "2", 10, 100.0), _E("1", "2", 11, 7.0)])}, POS)
+    assert [(p["cid"], cp["pf"][i][0]) for i, p in enumerate(cp["pairs"])] == [(10, 100.0), (11, 7.0)]
+
+
+def test_direction_flip_stays_on_one_row():
+    """전파 순서가 위치마다 달라 src/dst 가 뒤집혀도 같은 접촉은 한 줄이다 — 갈라지면 미접촉으로 읽힌다."""
+    cp = build_contact_profile({"P1": _F([_E("1", "2", 10, 100.0)]),
+                                "P3": _F([_E("2", "1", 10, 300.0)])}, POS)
+    assert len(cp["pairs"]) == 1 and cp["pf"][0] == [100.0, None, 300.0]
+
+
+def test_uncomputed_work_is_none():
+    cp = build_contact_profile({"P1": _F([_E("1", "iface:9", 9, 5.0, tw=None)])}, POS)
+    assert cp["tw"][0] == [None, None, None] and cp["pf"][0][0] == 5.0

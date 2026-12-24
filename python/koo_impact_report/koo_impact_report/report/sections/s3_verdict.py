@@ -97,9 +97,9 @@ _PAGE3 = """
         <button class="btn" id="eg-play">&#9654; PLAY</button>
         <button class="btn" id="eg-reset">&#11119; RESET</button>
         <input type="range" id="eg-scrub" min="0" max="100" value="0">
-        <div class="tlabel">t = <b id="eg-t">0.000</b> ms</div>
+        <div class="tlabel">t = <b id="eg-t">-</b></div>
       </div>
-      <div class="pcap">중앙 = 임팩터. 동심원 = 전파 깊이. 외곽 펄스링 = 활성 contact. 흐르는 입자 = 순간 force.</div>
+      <div class="pcap">중앙 = 임팩터. 동심원 = 전파 깊이(접촉을 몇 번 거쳐 닿는가). 바깥 점선 고리 = 임팩터에서 이어지는 접촉을 특정하지 못한 파트 &mdash; 충격이 닿지 않았다는 뜻이 아닙니다. 외곽 펄스링 = 활성 contact. 흐르는 입자 = 순간 force.</div>
     </div>
 
     <div class="panel col-5 r">
@@ -108,16 +108,16 @@ _PAGE3 = """
         <span class="pd">KE_init &rarr; IE / dissipated / KE_left</span>
       </div>
       <svg id="sunburst-svg" viewBox="0 0 360 340" preserveAspectRatio="xMidYMid meet" style="width:100%;height:340px"></svg>
-      <div class="pcap">중심 = 임팩터 초기 KE 100%. 1차 링 = IE / 소산 / 잔존. 2차 링 = 부품별 흡수 비율.</div>
+      <div class="pcap">중심 = 임팩터 초기 KE 100%. 1차 링 = IE / 소산 / 잔존. 2차 링 = 부품별 흡수 비율. <span id="sunburst-note"></span></div>
     </div>
 
     <div class="panel col-7 r">
       <div class="ph">
         <span class="pt">SANKEY-STYLE CUMULATIVE FLOW</span>
-        <span class="pd">impactor &rarr; parts &middot; edge bar &prop; total work</span>
+        <span class="pd">impactor &rarr; parts &middot; edge bar &prop; |contact work|</span>
       </div>
       <div id="sankey-rows"></div>
-      <div class="pcap">막대 길이 = 누적 work. 위에서 아래로 = first-engage 순서.</div>
+      <div class="pcap">막대 길이 = 누적 접촉 일의 크기, 위에서 아래로 = first-engage 순서. 일 = &int; 받는 쪽 힘 &middot; (준 쪽 &minus; 받는 쪽 강체 속도) dt &mdash; 두 파트의 강체 운동에서 그 접촉으로 빠져나간 양이며, 음수는 되돌려준 것입니다. 한쪽 파트를 특정하지 못한 접촉은 일을 셈할 수 없어 충격량을 따로, 자기들끼리의 축으로 보입니다.</div>
     </div>
 
     <div class="panel col-5 r">
@@ -173,12 +173,13 @@ _PAGE3 = """
         <span class="pd">KE&#x2080; = IE + diss + KE&#x2099;</span>
       </div>
       <div class="cons-box">
-        <div class="cons-cell"><div class="v" id="consKE">0.0</div><div class="l">KE INITIAL (J)</div></div>
-        <div class="cons-cell"><div class="v" id="consIE">0.0</div><div class="l">IE FINAL (J)</div></div>
-        <div class="cons-cell"><div class="v" id="consDISS">0.0</div><div class="l">DISSIPATED</div></div>
+        <div class="cons-cell"><div class="v" id="consKE">0.0</div><div class="l">KE INITIAL<span id="consKEUnit"></span></div></div>
+        <div class="cons-cell"><div class="v" id="consIE">0.0</div><div class="l">IE FINAL<span id="consIEUnit"></span></div></div>
+        <div class="cons-cell"><div class="v" id="consDISS">0.0</div><div class="l">DISSIPATED<span id="consDISSUnit"></span></div></div>
         <div class="cons-cell" id="consResCell"><div class="v" id="consRES">0.0</div><div class="l">RESIDUAL %</div></div>
       </div>
       <div class="cons-bar" id="consBar"></div>
+      <div class="pcap">소산 = glstat 접촉 + hourglass + 감쇠 에너지의 최종값(잰 값). 잔차 = (IE + 소산 + 잔존 KE &minus; KE&#x2080;) / KE&#x2080; &mdash; 양수면 솔버가 에너지를 만들어 낸 것입니다.</div>
       <div class="cons-banner" id="consBanner">&#9888; Residual exceeds tolerance &mdash; energy conservation suspect</div>
     </div>
 
@@ -576,19 +577,20 @@ function renderFindings() {
 // 데이터(DATA.contact_profile)가 없으면 패널을 숨긴다 — 에러가 아니라 누락.
 var cpS = { metric: 'pf', sel: [], sort: 'severity' };
 var CP_MET = [
-  { k: 'pf', l: '최대 접촉력', u: 'N' },
-  { k: 'ti', l: '충격량', u: 'N·s' },
-  { k: 'tw', l: '접촉 일', u: 'E' },
+  { k: 'pf', l: '최대 접촉력', u: _u('force') },
+  { k: 'ti', l: '충격량', u: (_u('force') && _u('time')) ? _u('force') + '·' + _u('time') : '' },
+  { k: 'tw', l: '접촉 일', u: _u('energy') },
 ];
 var CP_PAL = ['#7aa2f7', '#f7768e', '#9ece6a', '#e0af68', '#bb9af7', '#7dcfff'];
 
 function cpPairName(p) {
-  if (!p.resolved) return p.src + ' \u2192 ' + p.dst;
   var nm = function (id) {
     var q = (DATA.parts || []).filter(function (x) { return String(x.id) === String(id); })[0];
     return q ? (q.name || ('Part ' + id)) : ('Part ' + id);
   };
-  return nm(p.src) + ' \u2192 ' + nm(p.dst);
+  // 이 표의 값(힘 크기 · 충격량 · 일)은 두 파트에 대칭이다 — 방향을 뜻하지 않는다.
+  var same = ((DATA.contact_profile || {}).pairs || []).filter(function (q) { return q.key === p.key; }).length > 1;
+  return (p.resolved ? nm(p.src) + ' \u2194 ' + nm(p.dst) : p.src + ' \u2194 ' + p.dst) + (same ? ' (CID ' + p.cid + ')' : '');
 }
 
 function cpSel(cp) {
@@ -626,7 +628,7 @@ function renderContactProfile() {
   ctl.innerHTML = '<label>지표</label><select id="cp-metric">' +
     CP_MET.map(function (m) {
       return '<option value="' + m.k + '"' + (m.k === cpS.metric ? ' selected' : '') +
-             '>' + m.l + ' (' + m.u + ')</option>';
+             '>' + m.l + (m.u ? ' (' + m.u + ')' : '') + '</option>';
     }).join('') + '</select>' +
     '<label style="margin-left:8px">위치 정렬</label><select id="cp-sort">' +
     ['severity:심각도순', 'index:DOE 순서'].map(function (s) {
@@ -655,33 +657,33 @@ function renderContactProfile() {
   for (var i = 0; i < pos.length; i++) order.push(i);
   if (cpS.sort === 'severity') {
     order.sort(function (a, b) {
-      var sa = -1, sb = -1;
+      var sa = -Infinity, sb = -Infinity;
       sel.forEach(function (r) {
         var va = (M[r] || [])[a], vb = (M[r] || [])[b];
         if (va != null && va > sa) sa = va;
         if (vb != null && vb > sb) sb = vb;
       });
-      return sb - sa;
+      return sa === sb ? 0 : (sb > sa ? 1 : -1);
     });
   }
 
   // 차트
   var W = 1240, H = 320, pl = 74, pr = 18, pt = 14, pb = 66;
   var iw = W - pl - pr, ih = H - pt - pb;
-  var vmax = 0;
+  var vmax = 0, vlo = 0;   // vlo < 0 이면 음수 일이 있다 — 축을 그만큼 내린다
   sel.forEach(function (r) {
-    (M[r] || []).forEach(function (v) { if (v != null && v > vmax) vmax = v; });
+    (M[r] || []).forEach(function (v) { if (v != null) { vmax = Math.max(vmax, v); vlo = Math.min(vlo, v); } });
   });
   var px = function (i) { return pl + (order.length <= 1 ? iw / 2 : i * iw / (order.length - 1)); };
-  var py = function (v) { return pt + ih - (vmax > 0 ? v / vmax * ih : 0); };
+  var py = function (v) { return pt + ih - (vmax > vlo ? (v - vlo) / (vmax - vlo) * ih : 0); };
   var sv = '<rect x="' + pl + '" y="' + pt + '" width="' + iw + '" height="' + ih +
            '" fill="var(--bg3)" opacity="0.35"/>';
   for (var k = 0; k <= 4; k++) {
-    var y = pt + ih * k / 4, val = vmax * (1 - k / 4);
+    var y = pt + ih * k / 4, val = vmax - (vmax - vlo) * k / 4;
     sv += '<line x1="' + pl + '" y1="' + y + '" x2="' + (pl + iw) + '" y2="' + y +
           '" stroke="var(--bg2)"/><text x="' + (pl - 6) + '" y="' + (y + 3) +
           '" text-anchor="end" fill="var(--dim)" font-size="10">' +
-          (val >= 1000 ? val.toExponential(1) : val.toFixed(1)) + '</text>';
+          fmt(val, 2) + '</text>';
   }
   var gaps = 0;
   sel.forEach(function (r, si) {
@@ -689,6 +691,7 @@ function renderContactProfile() {
     var flush = function () {
       if (seg.length > 1) sv += '<polyline points="' + seg.join(' ') +
         '" fill="none" stroke="' + c + '" stroke-width="1.8"/>';
+      else if (seg.length) sv += '<circle cx="' + seg[0].split(',')[0] + '" cy="' + seg[0].split(',')[1] + '" r="2.5" fill="' + c + '"/>';
       seg = [];
     };
     order.forEach(function (ai, i) {
@@ -715,6 +718,7 @@ function renderContactProfile() {
   document.getElementById('cp-note').textContent =
     'X축은 위치 ' + order.length + '개를 1차원으로 펼친 것이다. 선이 끊긴 구간은 그 위치에서 ' +
     '해당 접촉이 발생하지 않은 것이며 0 이 아니다(끊김 ' + gaps + '칸).' +
+    (cpS.metric === 'tw' ? ' 접촉 일은 양쪽이 모두 파트로 특정된 접촉만 셈한다.' : '') +
     (nUn ? ' 파트로 분해되지 않는 접촉 ' + nUn + '건은 \u26a0 로 표시했다.' : '');
 }
 
@@ -833,8 +837,8 @@ function _flowFor(posId) {
   let best = null, bestD = -1;
   for (const k of keys) {
     const f = flows[k];
-    if ((f.edges || []).length > 0 && (f.dissipated || 0) > bestD) {
-      bestD = f.dissipated || 0; best = k;
+    if ((f.edges || []).length > 0 && Math.abs(f.dissipated || 0) > bestD) {
+      bestD = Math.abs(f.dissipated || 0); best = k;
     }
   }
   if (!best) {
@@ -876,27 +880,31 @@ function refreshEnergyFlowForPos(posId) {
 
 const EG = { canvas: null, ctx: null, playing: false, t_idx: 0, t_max: 100, flow: null, nodes_pos: null };
 
-function _layoutFlow(flow) {
+// 고리마다 노드를 고르게 놓는다. 임팩터에서 이어지지 않은 노드(depth 없음)는 닿은 고리
+// 바로 바깥에 모은다 — 큰 depth 값을 주면 화면 밖으로 나가 그래프가 비어 보인다.
+// 고리 간격은 캔버스에 맞춘다: W x H 를 넘지 않는다.
+function _layoutFlow(flow, W, H) {
   const depth = flow.depth_map || {};
-  const byDepth = {};
+  const byDepth = {}, lost = [];
   for (const n of flow.nodes) {
-    const d = depth[n.id] != null ? depth[n.id] : (n.is_impactor ? 0 : 99);
-    (byDepth[d] = byDepth[d] || []).push(n);
+    const d = depth[n.id] != null ? depth[n.id] : (n.is_impactor ? 0 : null);
+    if (d == null) lost.push(n);
+    else (byDepth[d] = byDepth[d] || []).push(n);
   }
-  const depths = Object.keys(byDepth).map(Number).sort((a, b) => a - b);
+  const rings = Object.keys(byDepth).map(Number).sort((a, b) => a - b).filter(d => d > 0)
+    .map(d => ({ list: byDepth[d], lost: false }));
+  if (lost.length) rings.push({ list: lost, lost: true });
   const pos = {};
-  for (const d of depths) {
-    const list = byDepth[d];
-    if (d === 0) {
-      for (const n of list) pos[n.id] = { x: 0, y: 0 };
-    } else {
-      const R = 70 + d * 70;
-      for (let i = 0; i < list.length; i++) {
-        const ang = (2 * Math.PI * i) / list.length + d * 0.3;
-        pos[list[i].id] = { x: R * Math.cos(ang), y: R * Math.sin(ang) };
-      }
-    }
-  }
+  for (const n of (byDepth[0] || [])) pos[n.id] = { x: 0, y: 0 };
+  const rMax = Math.max(60, Math.min(W, H) / 2 - 42);
+  rings.forEach((ring, k) => {
+    ring.r = rMax * (k + 1) / rings.length;
+    ring.list.forEach((n, i) => {
+      const ang = (2 * Math.PI * i) / ring.list.length + (k + 1) * 0.3;
+      pos[n.id] = { x: ring.r * Math.cos(ang), y: ring.r * Math.sin(ang), lost: ring.lost };
+    });
+  });
+  EG.rings = rings;
   return pos;
 }
 
@@ -913,22 +921,26 @@ function initEnergyGraph() {
     EG.canvas.height = rect.height * dpr;
     EG.ctx = EG.canvas.getContext('2d');
     EG.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    EG.nodes_pos = _layoutFlow(EG.flow, rect.width, rect.height);
   }
   resize();
-  window.addEventListener('resize', () => { resize(); renderEG(); });
   EG.t_max = (flow.nodes[0] && flow.nodes[0].t ? flow.nodes[0].t.length : 101) - 1;
   EG.t_idx = 0;
-  EG.nodes_pos = _layoutFlow(flow);
   const _eft = DATA.energy_flow_thresholds || { engage_ratio: 0.05, active_ratio: 0.001 };
   for (const e of flow.edges) {
     let idx = -1;
-    const thr = Math.max(1, (e.peak_f || 1) * _eft.engage_ratio);
+    const thr = (e.peak_f || 0) * _eft.engage_ratio;
     for (let i = 0; i < e.f.length; i++) if (e.f[i] > thr) { idx = i; break; }
     e.first_engage_idx = idx < 0 ? e.t.length - 1 : idx;
   }
   const scrub = document.getElementById('eg-scrub');
   scrub.max = EG.t_max;
   scrub.value = 0;
+  // 위치를 바꾸면 이 함수가 다시 불린다. 처리기는 한 번만 건다 — 거듭 걸면
+  // PLAY 한 번에 켜기 · 끄기가 같이 일어나 재생이 되지 않는다.
+  if (EG.bound) { renderEG(); return; }
+  EG.bound = true;
+  window.addEventListener('resize', () => { resize(); renderEG(); });   // 탭을 다시 열 때도 온다(activateTab)
   scrub.addEventListener('input', function () { EG.t_idx = +scrub.value; renderEG(); });
   document.getElementById('eg-play').addEventListener('click', function () {
     EG.playing = !EG.playing;
@@ -957,6 +969,7 @@ function initEnergyGraph() {
     const H = EG.canvas.height / dpr;
     const cx = W / 2, cy = H / 2;
     let hit = null;
+    const flow = EG.flow;
     for (const n of flow.nodes) {
       const p = EG.nodes_pos[n.id];
       const x = cx + p.x, y = cy + p.y;
@@ -969,7 +982,7 @@ function initEnergyGraph() {
       side.appendChild(el('div', { class: 'ttl' }, hit.name));
       side.appendChild(el('div', { class: 'row' }, [el('span', null, 'IE(t)'), el('b', null, fmt(hit.ie[EG.t_idx] || 0, 3))]));
       side.appendChild(el('div', { class: 'row' }, [el('span', null, 'KE(t)'), el('b', null, fmt(hit.ke[EG.t_idx] || 0, 3))]));
-      side.appendChild(el('div', { class: 'row' }, [el('span', null, 'depth'), el('b', null, String(flow.depth_map[hit.id] != null ? flow.depth_map[hit.id] : '-'))]));
+      side.appendChild(el('div', { class: 'row' }, [el('span', null, 'depth'), el('b', null, String(flow.depth_map[hit.id] != null ? flow.depth_map[hit.id] : '이어지는 접촉 없음'))]));
       side.classList.add('show');
     } else {
       side.classList.remove('show');
@@ -1012,13 +1025,15 @@ function renderEG() {
   const flow = EG.flow;
   const ti = EG.t_idx;
   const t_val = (flow.nodes[0] && flow.nodes[0].t) ? (flow.nodes[0].t[ti] || 0) : 0;
-  document.getElementById('eg-t').textContent = (t_val * 1000).toFixed(3);
-  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-  for (let d = 1; d <= 3; d++) {
+  document.getElementById('eg-t').textContent = tfmt(t_val, 2);
+  for (const ring of (EG.rings || [])) {
+    ctx.strokeStyle = ring.lost ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.06)';
+    ctx.setLineDash(ring.lost ? [4, 5] : []);
     ctx.beginPath();
-    ctx.arc(cx, cy, 70 + d * 70, 0, 2 * Math.PI);
+    ctx.arc(cx, cy, ring.r, 0, 2 * Math.PI);
     ctx.stroke();
   }
+  ctx.setLineDash([]);
   let maxImp = 0;
   for (const e of flow.edges) {
     const v = e.imp[ti] || 0;
@@ -1087,6 +1102,18 @@ function renderEG() {
   ctx.restore();
 }
 
+// 마지막 시각의 에너지 계정. 소산은 잰 값(glstat)이다 — '나머지' 로 정하면 잔차가 늘 0 이 된다.
+function _energyAccount(flow) {
+  const last = a => (a && a.length ? (a[a.length - 1] || 0) : 0);
+  const ke0 = flow.ke_init || 0;
+  const ie = flow.nodes.reduce((a, n) => a + last(n.ie), 0);
+  const keN = flow.nodes.reduce((a, n) => a + last(n.ke), 0);
+  const diss = flow.dissipated || 0;
+  return { ke0: ke0, ie: ie, keN: keN, diss: diss, sum: ie + keN + diss,
+           res: ke0 > 0 ? (ie + keN + diss - ke0) / ke0 * 100 : null };
+}
+function _signedPct(v) { return v == null ? '-' : (v > 0 ? '+' : '') + v.toFixed(2) + ' %'; }
+
 function initSunburst() {
   const flow = _pickFlow();
   const root = document.getElementById('sunburst-svg');
@@ -1094,23 +1121,25 @@ function initSunburst() {
   if (!flow) return;
   const cx = 180, cy = 170;
   const r0 = 30, r1 = 80, r2 = 130;
-  const ke_init = flow.ke_init || 1;
+  const acct = _energyAccount(flow);
+  const uE = _u('energy') ? ' ' + _u('energy') : '';
   root.appendChild(svg('circle', { cx: cx, cy: cy, r: r0, fill: '#b46eff' }));
   const lbl1 = svg('text', { x: cx, y: cy - 2, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10, 'font-weight': 700, 'font-family': 'JetBrains Mono' });
   lbl1.appendChild(document.createTextNode('KE0'));
   root.appendChild(lbl1);
   const lbl2 = svg('text', { x: cx, y: cy + 12, 'text-anchor': 'middle', fill: '#fff', 'font-size': 9, 'font-family': 'JetBrains Mono' });
-  lbl2.appendChild(document.createTextNode(fmt(ke_init, 1) + ' J'));
+  lbl2.appendChild(document.createTextNode(fmt(acct.ke0, 1) + uE));
   root.appendChild(lbl2);
   const T = (flow.nodes[0] && flow.nodes[0].t ? flow.nodes[0].t.length : 1) - 1;
-  const ie_total = flow.nodes.filter(n => !n.is_impactor).reduce((a, n) => a + (n.ie[T] || 0), 0);
-  const ke_left = flow.nodes.reduce((a, n) => a + (n.ke[T] || 0), 0);
-  const diss = Math.max(0, ke_init - ie_total - ke_left);
+  // 음의 소산(접촉이 에너지를 만들어 낸 런)은 호로 그릴 수 없다 — 아래 문장이 값을 말한다.
   const segs1 = [
-    { label: 'IE', val: ie_total, color: '#4dd6ff' },
-    { label: 'diss', val: diss, color: '#f0a830' },
-    { label: 'KE_n', val: Math.max(0, ke_left), color: '#4adfa1' }
+    { label: 'IE', val: Math.max(0, acct.ie), color: '#4dd6ff' },
+    { label: 'diss', val: Math.max(0, acct.diss), color: '#f0a830' },
+    { label: 'KE_n', val: acct.keN, color: '#4adfa1' }
   ];
+  const note = document.getElementById('sunburst-note');
+  if (note) note.textContent = acct.ke0 > 0
+    ? '세 몫의 합 = 초기 KE 의 ' + (acct.sum / acct.ke0 * 100).toFixed(1) + ' % (소산 ' + fmt(acct.diss, 2) + uE + ').' : '';
   let acc = -Math.PI / 2;
   const total1 = segs1.reduce((a, s) => a + s.val, 0) || 1;
   for (const s of segs1) {
@@ -1124,7 +1153,7 @@ function initSunburst() {
     const d = 'M' + x1 + ',' + y1 + ' L' + x2 + ',' + y2 + ' A' + r1 + ',' + r1 + ' 0 ' + large + ' 1 ' + x3 + ',' + y3 + ' L' + x4 + ',' + y4 + ' A' + r0 + ',' + r0 + ' 0 ' + large + ' 0 ' + x1 + ',' + y1 + ' Z';
     const path = svg('path', { d: d, fill: s.color, opacity: 0.85, stroke: '#0a0c14', 'stroke-width': 1 });
     const title = svg('title', {});
-    title.appendChild(document.createTextNode(s.label + ': ' + fmt(s.val, 2) + ' J (' + (100 * s.val / total1).toFixed(1) + '%)'));
+    title.appendChild(document.createTextNode(s.label + ': ' + fmt(s.val, 2) + uE + ' (KE0 의 ' + (100 * s.val / (acct.ke0 || 1)).toFixed(1) + '%)'));
     path.appendChild(title);
     root.appendChild(path);
     const mid = acc + ang / 2;
@@ -1152,7 +1181,7 @@ function initSunburst() {
     const t = i / Math.max(1, ie_vals.length - 1);
     const path = svg('path', { d: d, fill: gColor(t), opacity: 0.78, stroke: '#0a0c14', 'stroke-width': 0.8 });
     const title = svg('title', {});
-    title.appendChild(document.createTextNode(p.name + ': ' + fmt(p.v, 2) + ' J (' + (100 * p.v / total2).toFixed(1) + '%)'));
+    title.appendChild(document.createTextNode(p.name + ': ' + fmt(p.v, 2) + uE + ' (' + (100 * p.v / total2).toFixed(1) + '%)'));
     path.appendChild(title);
     root.appendChild(path);
     if (ang > 0.25) {
@@ -1173,24 +1202,27 @@ function initSankey() {
   while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
   if (!flow) return;
   const sorted = flow.edges.slice().sort((a, b) => (a.first_engage_idx || 0) - (b.first_engage_idx || 0));
-  // total_w=0 인 pseudo edge(양끝에 실파트 없어 work 미계산)는 total_imp 로 대체.
-  const _wOf = e => (e.total_w && e.total_w > 0) ? e.total_w : (e.total_imp || 0);
-  const _wUnit = sorted.some(e => e.total_w > 0) ? '' : ' (impulse)';
-  let maxW = 0; for (const e of sorted) if (_wOf(e) > maxW) maxW = _wOf(e);
-  for (const e of sorted) {
-    const w = maxW > 0 ? _wOf(e) / maxW : 0;
-    const srcNode = flow.nodes.find(n => n.id === e.src);
-    const dstNode = flow.nodes.find(n => n.id === e.dst);
-    const srcName = srcNode ? srcNode.name : e.src;
-    const dstName = dstNode ? dstNode.name : e.dst;
-    const row = el('div', { class: 'sankey-row' }, [
-      el('div', { class: 'src' }, srcName),
-      el('div', { class: 'bar', style: { width: (4 + w * 96) + '%' } }),
-      el('div', { class: 'dst' }, '→ ' + dstName),
-      el('div', { class: 'val' }, fmt(_wOf(e), 2) + _wUnit)
-    ]);
-    wrap.appendChild(row);
-  }
+  // 일과 충격량은 단위가 다르다 — 한 축에 섞지 않고 두 묶음으로 나눠 각자의 최댓값으로 그린다.
+  const _name = id => { const n = flow.nodes.find(x => x.id === id); return n ? n.name : id; };
+  const uE = _u('energy') ? ' ' + _u('energy') : '';
+  const uI = (_u('force') && _u('time')) ? ' ' + _u('force') + '·' + _u('time') : '';
+  const group = (edges, val, unit) => {
+    let mx = 0; for (const e of edges) mx = Math.max(mx, Math.abs(val(e)));
+    for (const e of edges) {
+      const w = mx > 0 ? Math.abs(val(e)) / mx : 0;
+      wrap.appendChild(el('div', { class: 'sankey-row' }, [
+        el('div', { class: 'src' }, _name(e.src)),
+        el('div', { class: 'bar', style: { width: (4 + w * 96) + '%' } }),
+        el('div', { class: 'dst' }, '→ ' + _name(e.dst)),
+        el('div', { class: 'val' }, fmt(val(e), 2) + unit)
+      ]));
+    }
+  };
+  const hasW = e => (e.w || []).length > 0;
+  group(sorted.filter(hasW), e => e.total_w || 0, uE);
+  const impOnly = sorted.filter(e => !hasW(e));
+  if (impOnly.length) wrap.appendChild(el('div', { class: 'pcap' }, '충격량만 잰 접촉 (한쪽 파트를 특정하지 못함)'));
+  group(impOnly, e => e.total_imp || 0, uI);
 }
 
 function initTimeForceHeatmap() {
@@ -1216,10 +1248,10 @@ function initTimeForceHeatmap() {
       const i1 = Math.floor((b + 1) * T / NBINS);
       let m = 0;
       for (let i = i0; i < i1; i++) { if (e.f[i] > m) m = e.f[i]; }
-      const tt = (i0 / T * (e.t[T - 1] || 1) * 1000).toFixed(3);
+      const tt = tfmt(e.t[i0], 3);
       const cell = el('div', { class: 'cell',
-        style: { background: m > 0 ? gColor(m / Math.max(1, mxF)) : 'rgba(255,255,255,0.04)' },
-        title: tt + ' ms · |F|=' + fmt(m, 0)
+        style: { background: m > 0 ? gColor(m / (mxF || 1)) : 'rgba(255,255,255,0.04)' },
+        title: tt + ' · |F|=' + fmt(m, 0) + (_u('force') ? ' ' + _u('force') : '')
       });
       row.appendChild(cell);
     }
@@ -1230,37 +1262,37 @@ function initTimeForceHeatmap() {
 function initConservation() {
   const flow = _pickFlow();
   if (!flow) return;
-  const T = (flow.nodes[0] && flow.nodes[0].t ? flow.nodes[0].t.length : 1) - 1;
-  const ke_init = flow.ke_init || 0;
-  const ie_total = flow.nodes.filter(n => !n.is_impactor).reduce((a, n) => a + (n.ie[T] || 0), 0);
-  const ke_left = flow.nodes.reduce((a, n) => a + (n.ke[T] || 0), 0);
-  const diss = Math.max(0, ke_init - ie_total - ke_left);
-  const residual_pct = ke_init > 0 ? Math.abs(ke_init - ie_total - ke_left - diss) / ke_init * 100 : 0;
-  document.getElementById('consKE').textContent = fmt(ke_init, 2);
-  document.getElementById('consIE').textContent = fmt(ie_total, 2);
-  document.getElementById('consDISS').textContent = fmt(diss, 2);
-  document.getElementById('consRES').textContent = residual_pct.toFixed(2) + ' %';
+  const acct = _energyAccount(flow);
+  document.getElementById('consKE').textContent = fmt(acct.ke0, 2);
+  document.getElementById('consIE').textContent = fmt(acct.ie, 2);
+  document.getElementById('consDISS').textContent = fmt(acct.diss, 2);
+  document.getElementById('consRES').textContent = _signedPct(acct.res);
+  for (const id of ['consKEUnit', 'consIEUnit', 'consDISSUnit']) {
+    const u = document.getElementById(id);
+    if (u) u.textContent = _uSuffix('energy');
+  }
   const bar = document.getElementById('consBar');
   while (bar.firstChild) bar.removeChild(bar.firstChild);
-  const total = (ie_total + diss + ke_left) || 1;
   const segs = [
-    { v: ie_total, c: '#4dd6ff' },
-    { v: diss, c: '#f0a830' },
-    { v: ke_left, c: '#4adfa1' }
+    { v: Math.max(0, acct.ie), c: '#4dd6ff' },
+    { v: Math.max(0, acct.diss), c: '#f0a830' },
+    { v: acct.keN, c: '#4adfa1' }
   ];
+  const total = segs.reduce((a, s) => a + s.v, 0) || 1;
   for (const s of segs) bar.appendChild(el('div', { class: 'seg', style: { width: (100 * s.v / total) + '%', background: s.c } }));
   // Conservation-tolerance check: only run when payload provides an explicit
   // tolerance percent. None → no banner (don't silently invent a 5% rule).
   const _tol = DATA.energy_conservation_tolerance;
   const banner = document.getElementById('consBanner');
-  if (_tol != null && residual_pct > _tol) {
+  if (_tol != null && acct.res != null && Math.abs(acct.res) > _tol) {
     if (banner) {
       banner.classList.add('on');
       banner.textContent = '⚠ Residual > ' + _tol + '% — energy conservation suspect';
     }
     document.getElementById('consResCell').classList.add('warn');
-  } else if (banner) {
-    banner.classList.remove('on');
+  } else {
+    if (banner) banner.classList.remove('on');
+    document.getElementById('consResCell').classList.remove('warn');
   }
 }
 
@@ -1341,7 +1373,7 @@ function initEnergyResidence() {
     if (legend) legend.appendChild(el('span', { style: { color: '#4dd6ff', fontWeight: 700 } }, '임팩터 KE (선)'));
   }
   // y 라벨
-  svgEl.appendChild(svg('text', { x: 6, y: pad.t + 10, fill: '#5c6383', 'font-size': 10 }, 'E (mJ)'));
+  svgEl.appendChild(svg('text', { x: 6, y: pad.t + 10, fill: '#5c6383', 'font-size': 10 }, 'E' + _uSuffix('energy')));
 }
 
 function _s3ResMsg(svgEl, msg) {

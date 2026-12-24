@@ -105,10 +105,12 @@ def build_contact_profile(energy_flows: dict, positions: list) -> dict:
             continue
         for e in (getattr(flow, "edges", None) or []):
             src, dst = str(getattr(e, "src", "")), str(getattr(e, "dst", ""))
-            key = f"{src}>{dst}"
+            # 접촉 번호까지 봐야 한 쌍에 접촉이 둘일 때 덮어쓰지 않고, 방향은 빼야 전파
+            # 순서가 달라 src/dst 가 뒤집힌 위치가 다른 줄(= 미접촉)로 갈라지지 않는다.
+            key = (min(src, dst), max(src, dst), getattr(e, "contact_id", -1))
             if key not in pairs:
                 pairs[key] = {
-                    "key": key, "src": src, "dst": dst,
+                    "key": f"{src}>{dst}", "src": src, "dst": dst,
                     "cid": getattr(e, "contact_id", -1),
                     "name": getattr(e, "name", "") or "",
                     "resolved": src.isdigit() and dst.isdigit(),

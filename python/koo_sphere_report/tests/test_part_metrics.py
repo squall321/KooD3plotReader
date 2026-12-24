@@ -348,3 +348,71 @@ def test_tolerance_doe_hides_when_naming_mismatch():
     """규칙에 안 맞는 데이터셋이면 안내문만 — 에러가 아니라 누락이다."""
     from koo_sphere_report.report.html_report import _JS
     assert "공차 DOE 로 해석할 수 없습니다" in _JS
+
+
+def test_contact_profile_two_contacts_on_one_pair_keep_both():
+    """같은 두 파트를 잇는 접촉이 둘이면 뒤의 것이 앞의 것을 덮지 않는다."""
+    cp = _contact_profile({"A": _flow([_edge("1", "2", 10, 100.0), _edge("1", "2", 11, 7.0)])}, [{"folder": "A"}])
+    assert [(p["cid"], cp["pf"][i][0]) for i, p in enumerate(cp["pairs"])] == [(10, 100.0), (11, 7.0)]
+
+
+def test_contact_profile_direction_flip_stays_on_one_row():
+    """전파 순서가 각도마다 달라 src/dst 가 뒤집혀도 같은 접촉은 한 줄이다."""
+    cp = _contact_profile({"A": _flow([_edge("1", "2", 10, 100.0)]), "B": _flow([_edge("2", "1", 10, 300.0)])},
+                          [{"folder": "A"}, {"folder": "B"}])
+    assert len(cp["pairs"]) == 1 and cp["pf"][0] == [100.0, 300.0]
+
+
+def test_contact_profile_uncomputed_work_is_none():
+    cp = _contact_profile({"A": _flow([_edge("23", "iface:172", 172, 900.0, tw=None)])}, [{"folder": "A"}])
+    assert cp["tw"][0] == [None] and cp["pf"][0] == [900.0]
+
+
+def _sankey(edges):
+    import jsutil
+    import pytest
+    from koo_sphere_report.report.html_report import _JS
+    if not jsutil.node_bin():
+        pytest.skip("node 없음")
+    import json
+    flow = {"nodes": [{"id": k, "name": k} for k in ("1", "2", "3", "iface:172")], "edges": edges}
+    src = jsutil.extract_functions(_JS, ["_efSankeyHTML"]) + (
+        "\nconst efLeaf = s => s, efNodeName = (f, id) => String(id);\n"
+        f"console.log(_efSankeyHTML({json.dumps(flow)}));")
+    return "\n".join(jsutil.run_js(src))
+
+
+def test_sankey_separates_work_from_impulse():
+    """일과 충격량은 단위가 다르다 — 한 막대 축에 섞지 않고, 음수 일은 음수로, 작은 충격량은 0.0 이 아닌 값으로."""
+    html = _sankey([{"src": "1", "dst": "2", "tw": 7.25, "ti": 0.04, "fei": 0},
+                    {"src": "2", "dst": "3", "tw": -2.5, "ti": 0.03, "fei": 1},
+                    {"src": "1", "dst": "iface:172", "tw": None, "ti": 0.0826, "fei": 0}])
+    work, imp = html.split("충격량만 잰 접촉")
+    assert ">7.25<" in work and ">-2.5<" in work and "iface:172" not in work
+    assert ">0.0826<" in imp and "width:100.0%" in imp and "width:100.0%" in work
+
+
+def test_profile_chart_draws_negative_work_inside_the_plot():
+    """음수 일은 축 아래로 빠지지도, 0 으로 그려지지도 않는다. 그림 칸은 y 18 ~ 306."""
+    import json
+    import re
+    import jsutil
+    import pytest
+    from koo_sphere_report.report.html_report import _JS
+    if not jsutil.node_bin():
+        pytest.skip("node 없음")
+    data = {"parts": {}, "results": [{"angle": {"name": "A"}}, {"angle": {"name": "B"}}],
+            "contact_profile": {"pairs": [{"key": "1>2", "src": "1", "dst": "2", "cid": 1, "name": "", "resolved": True}],
+                                "pf": [[1, 1]], "ti": [[1, 1]], "tw": [[-1.0, -4.0]]}}
+    i = _JS.index("const CP_METRICS = [")
+    src = (f"const DATA = {json.dumps(data)}; const reportLang = 'ko';\n"
+           "const _c = { dataset: {}, innerHTML: '' }; const document = { getElementById: () => _c };\n"
+           "let cpState = { metric: 'tw', sel: [], sort: 'severity', logY: true };\n"
+           + _JS[i:_JS.index("];", i) + 2] + "\n"
+           + jsutil.extract_functions(_JS, ["cpData", "cpPairLabel", "cpNum", "cpAngleOrder", "cpSelected",
+                                            "renderContactProfile"])
+           + "\nrenderContactProfile(); console.log(_c.innerHTML);")
+    html = "\n".join(jsutil.run_js(src))
+    ys = [float(p.split(",")[1]) for p in re.search(r'<polyline points="([^"]+)"', html).group(1).split()]
+    assert ys == [90.0, 306.0]
+    assert ">-4.00<" in html and "양쪽이 모두 파트로 특정된" in html

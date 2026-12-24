@@ -909,10 +909,12 @@ def _contact_profile(flows: dict, results: list) -> dict:
             continue
         for e in (g.get("edges") or []):
             src, dst = str(e.get("src")), str(e.get("dst"))
-            key = f"{src}>{dst}"
+            # 접촉 번호까지 봐야 한 쌍에 접촉이 둘일 때 덮어쓰지 않고, 방향은 빼야 전파
+            # 순서가 달라 src/dst 가 뒤집힌 각도가 다른 줄(= 미접촉)로 갈라지지 않는다.
+            key = (min(src, dst), max(src, dst), e.get("contact_id", -1))
             if key not in pairs:
                 pairs[key] = {
-                    "key": key, "src": src, "dst": dst,
+                    "key": f"{src}>{dst}", "src": src, "dst": dst,
                     "cid": e.get("contact_id", -1), "name": e.get("name", ""),
                     "resolved": src.isdigit() and dst.isdigit(),
                 }
@@ -6647,7 +6649,7 @@ function renderEnergyFlow() {
   html += `<div class="ef-grid">
     <div class="panel">
       <h2>Sankey — Cumulative Contact Flow</h2>
-      <div style="color:var(--dim);font-size:11px;margin-bottom:8px">막대 길이 = 누적 work(부호無시 크기). 위→아래 = first-engage 순서.</div>
+      <div style="color:var(--dim);font-size:11px;margin-bottom:8px">막대 길이 = 누적 접촉 일의 크기, 위→아래 = first-engage 순서. 일 = ∫ 받는 쪽 힘 · (준 쪽 − 받는 쪽 강체 속도) dt — 두 파트의 강체 운동에서 그 접촉으로 빠져나간 양이며, 음수는 되돌려준 것입니다. 한쪽 파트를 특정하지 못한 접촉은 충격량을 따로 보입니다.</div>
       <div id="ef-sankey">${_efSankeyHTML(flow)}</div>
     </div>
     <div class="panel">
@@ -6716,23 +6718,28 @@ function _efConservationHTML(flow) {
 function _efSankeyHTML(flow) {
   const edges = (flow.edges || []).slice().sort((a,b) => (a.fei||0) - (b.fei||0));
   if (!edges.length) return `<div style="color:var(--dim);font-size:12px">활성 접촉 엣지 없음</div>`;
-  const wOf = e => (e.tw && Math.abs(e.tw) > 0) ? Math.abs(e.tw) : (e.ti || 0);
-  const anyW = edges.some(e => Math.abs(e.tw) > 0);
-  const unit = anyW ? '' : ' (imp)';
-  let maxW = 0; for (const e of edges) if (wOf(e) > maxW) maxW = wOf(e);
-  let rows = '';
-  for (const e of edges) {
-    const w = maxW > 0 ? wOf(e) / maxW : 0;
-    const src = efLeaf(efNodeName(flow, e.src));
-    const dst = efLeaf(efNodeName(flow, e.dst));
-    rows += `<div class="sankey-row">
-      <div class="src" title="${efNodeName(flow, e.src)}">${src}</div>
-      <div class="sankey-bar-track"><div class="sankey-bar" style="width:${(4+w*96).toFixed(1)}%"></div></div>
-      <div class="dst" title="${efNodeName(flow, e.dst)}">→ ${dst}</div>
-      <div class="val">${wOf(e).toFixed(1)}${unit}</div>
-    </div>`;
-  }
-  return rows;
+  // 일과 충격량은 단위가 다르다 — 한 축에 섞지 않고 두 묶음으로 나눠 각자의 최댓값으로 그린다.
+  const num = v => (v !== 0 && (Math.abs(v) < 0.01 || Math.abs(v) >= 1e5)) ? v.toExponential(2) : String(Number(v.toPrecision(4)));
+  const group = (list, val) => {
+    let maxW = 0; for (const e of list) maxW = Math.max(maxW, Math.abs(val(e)));
+    let rows = '';
+    for (const e of list) {
+      const w = maxW > 0 ? Math.abs(val(e)) / maxW : 0;
+      const src = efLeaf(efNodeName(flow, e.src));
+      const dst = efLeaf(efNodeName(flow, e.dst));
+      rows += `<div class="sankey-row">
+        <div class="src" title="${efNodeName(flow, e.src)}">${src}</div>
+        <div class="sankey-bar-track"><div class="sankey-bar" style="width:${(4+w*96).toFixed(1)}%"></div></div>
+        <div class="dst" title="${efNodeName(flow, e.dst)}">→ ${dst}</div>
+        <div class="val">${num(val(e))}</div>
+      </div>`;
+    }
+    return rows;
+  };
+  const impOnly = edges.filter(e => e.tw == null);
+  return group(edges.filter(e => e.tw != null), e => e.tw)
+    + (impOnly.length ? `<div style="color:var(--dim);font-size:11px;margin:8px 0 4px">충격량만 잰 접촉 (한쪽 파트를 특정하지 못함) — 힘 × 시간</div>` : '')
+    + group(impOnly, e => e.ti || 0);
 }
 
 function _efHeatHead() {
@@ -6868,9 +6875,17 @@ function cpData() {
 }
 
 function cpPairLabel(p) {
-  if (!p.resolved) return p.src + ' → ' + p.dst;
+  // 이 탭의 값(힘 크기 · 충격량 · 일)은 두 파트에 대칭이다 — 방향을 뜻하지 않는다.
   const nm = id => (DATA.parts[id] && DATA.parts[id].name) || ('Part ' + id);
-  return nm(p.src) + ' → ' + nm(p.dst);
+  const same = (cpData().pairs || []).filter(q => q.key === p.key).length > 1;
+  return (p.resolved ? nm(p.src) + ' ↔ ' + nm(p.dst) : p.src + ' ↔ ' + p.dst) + (same ? ' (CID ' + p.cid + ')' : '');
+}
+
+// 충격량처럼 1 보다 훨씬 작은 값이 0.0 으로 뭉개지지 않게 유효숫자로 적는다.
+function cpNum(v) {
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  return (a >= 1000 || a < 0.001) ? v.toExponential(2) : v.toPrecision(3);
 }
 
 function cpAngleOrder() {
@@ -6888,9 +6903,9 @@ function cpAngleOrder() {
   const score = i => {
     let m = -Infinity;
     for (const r of sel) { const v = (M[r] || [])[i]; if (v != null && v > m) m = v; }
-    return m === -Infinity ? -1 : m;
+    return m;
   };
-  return idx.sort((a, b) => score(b) - score(a));
+  return idx.sort((a, b) => { const x = score(a), y = score(b); return x === y ? 0 : (y > x ? 1 : -1); });
 }
 
 function cpSelected() {
@@ -6970,14 +6985,15 @@ function renderContactProfile() {
   // --- 프로파일 차트 ---
   const W = 1240, H = 380, padL = 74, padR = 18, padT = 18, padB = 74;
   const iw = W - padL - padR, ih = H - padT - padB;
-  let vmax = 0, vmin = Infinity;
+  let vmax = 0, vmin = Infinity, vlo = 0;   // vlo < 0 이면 음수 일이 있다 — 축을 그만큼 내린다
   for (const r of sel) for (const v of (M[r] || [])) {
     if (v == null) continue;
     if (v > vmax) vmax = v;
+    if (v < vlo) vlo = v;
     if (v > 0 && v < vmin) vmin = v;
   }
   if (!isFinite(vmin) || vmin <= 0) vmin = vmax > 0 ? vmax / 1e4 : 1;
-  const useLog = cpState.logY && vmax > 0;
+  const useLog = cpState.logY && vmax > 0 && vlo === 0;
   const px = i => padL + (order.length <= 1 ? iw / 2 : (i * iw) / (order.length - 1));
   const py = v => {
     if (v == null) return null;
@@ -6986,7 +7002,7 @@ function renderContactProfile() {
       const c = Math.log10(Math.max(v, vmin));
       return padT + ih - ((c - lo) / (hi - lo)) * ih;
     }
-    return padT + ih - (vmax > 0 ? (v / vmax) * ih : 0) ;
+    return padT + ih - (vmax > vlo ? ((v - vlo) / (vmax - vlo)) * ih : 0) ;
   };
 
   let sv = `<rect x="${padL}" y="${padT}" width="${iw}" height="${ih}" fill="var(--bg3)" opacity="0.35"/>`;
@@ -6994,9 +7010,9 @@ function renderContactProfile() {
     const y = padT + (ih * k) / 4;
     const val = useLog
       ? Math.pow(10, Math.log10(Math.max(vmax, vmin * 10)) - (Math.log10(Math.max(vmax, vmin * 10)) - Math.log10(vmin)) * k / 4)
-      : vmax * (1 - k / 4);
+      : vmax - (vmax - vlo) * k / 4;
     sv += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${padL + iw}" y2="${y.toFixed(1)}" stroke="var(--bg2)" stroke-width="1"/>`;
-    sv += `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="10">${val >= 1000 ? val.toExponential(1) : val.toFixed(1)}</text>`;
+    sv += `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="10">${cpNum(val)}</text>`;
   }
 
   let nGap = 0;
@@ -7043,7 +7059,7 @@ function renderContactProfile() {
     const p = cp.pairs[r];
     trows += `<tr><td style="color:var(--cyan)">${cpPairLabel(p)}</td>
       <td>${p.resolved ? 'CID ' + p.cid : (ko ? '파트 분해 불가' : 'not decomposable')}</td>
-      <td style="text-align:right">${best == null ? '—' : (best >= 1000 ? best.toExponential(2) : best.toFixed(2))}</td>
+      <td style="text-align:right">${best == null ? '—' : cpNum(best)}</td>
       <td style="color:var(--yellow)">${nm}</td>
       <td style="text-align:right">${nHit} / ${order.length}</td></tr>`;
   }
@@ -7088,8 +7104,8 @@ function renderContactProfile() {
       <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">${sv}</svg>
       <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;margin-top:6px">${legend}</div>
       <p style="color:var(--dim);font-size:11px;margin-top:10px">
-        ${ko ? `X축은 각도 ${order.length}개를 1차원으로 펼친 것이다. 선이 끊긴 구간은 그 각도에서 해당 접촉이 발생하지 않은 것이며 0 이 아니다(끊김 ${nGap}칸).`
-             : `X axis unrolls ${order.length} angles. Gaps mean no contact at that angle — not zero (${nGap} gaps).`}
+        ${ko ? `X축은 각도 ${order.length}개를 1차원으로 펼친 것이다. 선이 끊긴 구간은 그 각도에서 해당 접촉이 발생하지 않은 것이며 0 이 아니다(끊김 ${nGap}칸).${cpState.metric === 'tw' ? ' 접촉 일은 양쪽이 모두 파트로 특정된 접촉만 셈한다.' : ''}`
+             : `X axis unrolls ${order.length} angles. Gaps mean no contact at that angle — not zero (${nGap} gaps).${cpState.metric === 'tw' ? ' Work is computed only when both sides resolve to parts.' : ''}`}
         ${nUnres ? (ko ? ` 파트로 분해되지 않는 접촉 ${nUnres}건은 ⚠ 로 표시했다 — 인터페이스 단위 합력이라 파트쌍으로 읽으면 안 된다.`
                         : ` ${nUnres} contact(s) marked ⚠ are interface-level only.`) : ''}
         ${note ? ' ' + note : ''}

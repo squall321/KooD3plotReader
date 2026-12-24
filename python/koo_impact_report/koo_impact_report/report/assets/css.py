@@ -144,7 +144,7 @@ table.dt td.b { color: var(--fg); font-weight: 600; }
 .scrub .btn:hover { background: var(--bg2); }
 .scrub .tlabel { font-size: 10px; color: var(--dim); font-family: 'JetBrains Mono', monospace; min-width: 90px; text-align: right; }
 .scrub .tlabel b { color: var(--accent); }
-.sankey-row { display: grid; grid-template-columns: 110px 1fr 110px 60px; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 10px; }
+.sankey-row { display: grid; grid-template-columns: 110px 1fr 110px 84px; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 10px; }
 .sankey-row .src { color: var(--fg); font-weight: 600; text-align: right; font-family: 'JetBrains Mono', monospace; }
 .sankey-row .dst { color: var(--accent); font-family: 'JetBrains Mono', monospace; }
 .sankey-row .val { color: var(--num); text-align: right; font-family: 'JetBrains Mono', monospace; }
